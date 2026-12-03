@@ -454,21 +454,9 @@ function renderTimeline() {
   const blocks = dayBlocks(ui.selectedDate);
   const settings = ui.data.settings;
   const info = dayInfo(ui.selectedDate);
-  let startHour = Math.floor(clockToMinutes(settings.workStart) / 60);
-  let endHour = Math.ceil(clockToMinutes(settings.workEnd) / 60);
-  if (!Number.isFinite(startHour)) startHour = 8;
-  if (!Number.isFinite(endHour)) endHour = 20;
-  startHour = Math.min(startHour, 8);
-  endHour = Math.max(endHour, 20);
-
-  blocks.forEach((block) => {
-    const s = new Date(block.start);
-    const e = new Date(block.end);
-    startHour = Math.min(startHour, s.getHours());
-    endHour = Math.max(endHour, e.getHours() + (e.getMinutes() > 0 ? 1 : 0));
-  });
-  startHour = Math.max(0, Math.min(23, startHour));
-  endHour = Math.min(24, Math.max(startHour + 4, endHour));
+  // 时间轴固定展示完整 24 小时，避免早/晚的任务被截断。
+  let startHour = 0;
+  let endHour = 24;
 
   const totalHours = endHour - startHour;
   const height = totalHours * HOUR_H;
@@ -530,7 +518,7 @@ function renderTimeline() {
     const isToday = ui.selectedDate === todayKey();
     const afterHours = isToday && currentClock().getHours() * 60 + currentClock().getMinutes() > clockToMinutes(settings.workEnd);
     let title = "这一天还没有安排";
-    let text = "从右侧拖一个任务过来，或双击时间轴添加。";
+    let text = "点“新建任务”，或双击时间轴添加。";
     let mark = "＋";
     if (!isWorkday(ui.selectedDate)) {
       title = "休息日";
@@ -554,9 +542,10 @@ function renderTimeline() {
   document.getElementById("timelineLoading").classList.remove("show");
   updateNowLine();
 
-  if (ui.shouldScroll && ui.selectedDate === todayKey()) {
+  if (ui.shouldScroll) {
     const now = currentClock();
-    const top = (now.getHours() + now.getMinutes() / 60 - startHour) * HOUR_H;
+    const targetHour = ui.selectedDate === todayKey() ? now.getHours() + now.getMinutes() / 60 : 8;
+    const top = (targetHour - startHour) * HOUR_H;
     if (top > 0 && top < height) {
       const frame = document.getElementById("timelineFrame");
       frame.scrollTop = Math.max(0, top - 120);
@@ -603,11 +592,17 @@ function renderQueue() {
   document.getElementById("queueEmpty").hidden = active.length !== 0;
 
   document.getElementById("inboxWrap").innerHTML = inbox.length
-    ? '<div class="queue-section-label">收件箱 · ' + inbox.length + "</div>" + inbox.map(taskCardHtml).join("")
+    ? '<div class="queue-section-label">未安排 · 收件箱 · ' + inbox.length + "</div>" + inbox.map(taskCardHtml).join("")
     : "";
   document.getElementById("queueWrap").innerHTML = timed.length
-    ? '<div class="queue-section-label">有时间窗 · ' + timed.length + "</div>" + timed.map(taskCardHtml).join("")
+    ? '<div class="queue-section-label">已安排 · 有时间窗 · ' + timed.length + "</div>" + timed.map(taskCardHtml).join("")
     : "";
+}
+
+function priorityChip(priority) {
+  const value = Math.max(0, Math.min(3, Number(priority) || 0));
+  const labels = ["P0 紧急", "P1 高", "P2 普通", "P3 低"];
+  return '<span class="priority-chip p' + value + '" title="优先级 ' + labels[value] + '">' + labels[value] + "</span>";
 }
 
 function taskCardHtml(task) {
@@ -624,14 +619,14 @@ function taskCardHtml(task) {
   const location = task.location ? '<span class="meta-chip">' + icon("move") + escapeHtml(task.location) + "</span>" : "";
   const departure = block && block.departBy ? '<span class="meta-chip depart-text">' + timeOfIso(block.departBy) + " 出发</span>" : "";
   return '<article class="task-card' + (overdue ? " overdue" : "") + '" data-id="' + attr(task.id) + '" draggable="true">' +
-    '<button class="task-check" type="button" aria-label="标记完成">' + icon("check") + "</button>" +
+    '<button class="task-check" type="button" aria-label="标记完成" title="标记完成">' + icon("check") + "</button>" +
     '<div class="task-main"><div class="task-title">' + escapeHtml(task.title) + "</div>" +
     '<div class="task-meta">' + due +
     '<span class="meta-chip">' + formatDuration(task.estimateMin) + "</span>" +
     (task.project ? '<span class="project">' + escapeHtml(task.project) + "</span>" : "") +
     location + scheduled + departure +
     "</div></div>" +
-    '<i class="task-priority p' + (task.priority || 2) + '"></i>' +
+    priorityChip(task.priority) +
     "</article>";
 }
 
@@ -645,7 +640,7 @@ function renderRisk() {
   }
   stack.innerHTML = risks.map((risk) =>
     '<button class="risk-item" type="button" data-task="' + attr(risk.taskId || "") + '">' +
-    icon("alert") +
+    '<span class="risk-icon">' + icon("alert") + "</span>" +
     '<span class="risk-copy"><strong>' + escapeHtml(risk.title || "任务") + "</strong><span>" + escapeHtml(risk.message) + "</span></span>" +
     "</button>"
   ).join("") + (more ? '<div class="queue-section-label">还有 ' + more + " 条风险</div>" : "");
@@ -1277,6 +1272,7 @@ function openSettingsModal() {
         '<div class="field-row"><label class="field"><span>上班</span><input name="workStart" type="time" value="' + attr(settings.workStart) + '" /></label><label class="field"><span>下班</span><input name="workEnd" type="time" value="' + attr(settings.workEnd) + '" /></label></div>' +
         '<div class="field-row"><label class="field"><span>午休开始</span><input name="lunchStart" type="time" value="' + attr(settings.lunchStart) + '" /></label><label class="field"><span>午休结束</span><input name="lunchEnd" type="time" value="' + attr(settings.lunchEnd) + '" /></label></div>' +
         '<div class="field-row"><label class="field"><span>任务间隔缓冲</span><div class="input-with-suffix"><input name="bufferMin" type="number" min="0" max="60" step="5" value="' + attr(settings.bufferMin) + '" /><em>分钟</em></div></label><label class="field"><span>默认提前到达</span><div class="input-with-suffix"><input name="arriveEarlyMin" type="number" min="0" max="180" step="5" value="' + attr(settings.arriveEarlyMin || 5) + '" /><em>分钟</em></div></label></div>' +
+        '<label class="field"><span>一句话添加没写时间</span><select name="quickAddNoTime"><option value="schedule"' + (settings.quickAddNoTime !== "inbox" ? " selected" : "") + '>安排到最近可用时间</option><option value="inbox"' + (settings.quickAddNoTime === "inbox" ? " selected" : "") + '>先放进收件箱</option></select></label>' +
       '</div>' +
       '<div class="settings-section"><h3 class="settings-title">工作日</h3>' +
         '<div class="weekday-picker">' + days.map((label, index) => {
@@ -1345,6 +1341,7 @@ function openSettingsModal() {
       lunchEnd: form.elements.lunchEnd.value,
       bufferMin: Number(form.elements.bufferMin.value) || 0,
       arriveEarlyMin: Number(form.elements.arriveEarlyMin.value) || 0,
+      quickAddNoTime: form.elements.quickAddNoTime.value === "inbox" ? "inbox" : "schedule",
       workdays,
     };
     const save = document.getElementById("saveSettings");
