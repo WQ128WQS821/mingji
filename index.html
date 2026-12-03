@@ -1,0 +1,234 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1" />
+  <meta name="theme-color" content="#20312f" />
+  <meta name="mobile-web-app-capable" content="yes" />
+  <meta name="apple-mobile-web-app-capable" content="yes" />
+  <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent" />
+  <title>铭记 MingJi</title>
+  <link rel="manifest" href="manifest.webmanifest" />
+  <link rel="apple-touch-icon" href="icon-192.png" />
+  <link rel="icon" href="icon-192.png" />
+  <link rel="stylesheet" href="styles.css" />
+  <link rel="stylesheet" href="mobile.css" />
+</head>
+<body>
+  <div class="app-shell" id="appShell">
+    <aside class="sidebar">
+      <div class="brand">
+        <div class="brand-mark">铭</div>
+        <div class="brand-copy">
+          <div class="brand-name">铭记</div>
+          <div class="brand-en">MINGJI</div>
+        </div>
+      </div>
+
+      <nav class="nav" aria-label="主导航">
+        <button class="nav-item" data-nav="today">
+          <span class="nav-icon" data-icon="sun"></span>
+          <span>今天</span>
+        </button>
+        <button class="nav-item" data-nav="sticky" id="stickyNavBtn" hidden>
+          <span class="nav-icon" data-icon="note"></span>
+          <span>桌面便签</span>
+        </button>
+        <button class="nav-item" data-nav="queue">
+          <span class="nav-icon" data-icon="inbox"></span>
+          <span>待办队列</span>
+          <span class="nav-count" id="navQueueCount">0</span>
+        </button>
+        <button class="nav-item" data-nav="completed">
+          <span class="nav-icon" data-icon="check"></span>
+          <span>已完成</span>
+          <span class="nav-count" id="navDoneCount">0</span>
+        </button>
+        <button class="nav-item" data-nav="settings">
+          <span class="nav-icon" data-icon="sliders"></span>
+          <span>排程设置</span>
+        </button>
+      </nav>
+
+      <div class="sidebar-spacer"></div>
+
+      <section class="rhythm-card" aria-label="当日负荷">
+        <div class="rhythm-head">
+          <span id="rhythmLabel">今日节奏</span>
+          <span class="rhythm-status" id="rhythmStatus">自动</span>
+        </div>
+        <div class="rhythm-main">
+          <div class="rhythm-ring" id="rhythmRing" style="--pct:0">
+            <span id="rhythmPercent">0%</span>
+          </div>
+          <div class="rhythm-copy">
+            <strong id="rhythmLoad">0h / 0h</strong>
+            <span>已排 / 可用</span>
+            <span id="rhythmRemain">剩余 0h</span>
+          </div>
+        </div>
+        <div class="rhythm-bar"><i id="rhythmBar"></i></div>
+      </section>
+
+      <div class="sidebar-foot">
+        <button class="text-btn" id="exportBtn">
+          <span data-icon="download"></span>
+          导出数据
+        </button>
+        <span class="local-badge"><i></i> LOCAL · v1.0</span>
+      </div>
+    </aside>
+
+    <main class="main">
+      <header class="topbar">
+        <div class="topbar-title">
+          <div class="eyebrow" id="eyebrow">—</div>
+          <div class="title-row">
+            <h1 id="dateTitle">今天</h1>
+            <span class="title-chip" id="titleChip">自动排程</span>
+          </div>
+        </div>
+        <div class="topbar-actions">
+          <div class="date-nav" aria-label="日期切换">
+            <button class="icon-btn" id="prevDay" aria-label="前一天" data-icon="chevron-left"></button>
+            <button class="today-btn" id="todayBtn">今天</button>
+            <button class="icon-btn" id="nextDay" aria-label="后一天" data-icon="chevron-right"></button>
+          </div>
+          <button class="btn primary" id="newTaskBtn">
+            <span data-icon="plus"></span>
+            新建任务
+          </button>
+        </div>
+      </header>
+
+      <section class="week-strip" id="weekStrip" aria-label="本周日期"></section>
+
+      <div class="notice" id="notice" hidden>
+        <span class="notice-icon" data-icon="alert"></span>
+        <div class="notice-copy">
+          <strong id="noticeTitle"></strong>
+          <span id="noticeText"></span>
+        </div>
+        <button class="notice-action" id="noticeAction">查看</button>
+      </div>
+
+      <div class="content-grid">
+        <section class="timeline-panel">
+          <div class="panel-head">
+            <div>
+              <div class="panel-kicker">YOUR DAY, IN ORDER</div>
+              <h2>时间轴</h2>
+            </div>
+            <div class="panel-tools">
+              <span class="hint"><span data-icon="move"></span> 拖动任务可锁定时间</span>
+              <button class="ghost-btn" id="addAtTimeBtn">
+                <span data-icon="clock"></span>
+                按时间添加
+              </button>
+            </div>
+          </div>
+
+          <div class="timeline-frame" id="timelineFrame">
+            <div class="timeline-loading" id="timelineLoading">
+              <span class="spinner"></span>
+              正在排程…
+            </div>
+            <div class="timeline" id="timeline">
+              <div class="time-axis" id="timeAxis"></div>
+              <div class="timeline-grid" id="timelineGrid">
+                <div class="grid-lines" id="gridLines"></div>
+                <div class="now-line" id="nowLine" hidden><span>现在</span></div>
+                <div class="drop-preview" id="dropPreview" hidden><span></span></div>
+                <div class="blocks" id="blocks"></div>
+                <div class="timeline-empty" id="timelineEmpty" hidden></div>
+              </div>
+            </div>
+          </div>
+
+          <div class="timeline-foot">
+            <span><i class="legend-dot p0"></i> P0 紧急</span>
+            <span><i class="legend-dot p1"></i> P1 重要</span>
+            <span><i class="legend-dot fixed"></i> 固定日程</span>
+            <span class="timeline-foot-note" id="timelineFootNote">—</span>
+          </div>
+        </section>
+
+        <aside class="queue-panel" id="queuePanel">
+          <div class="quick-add">
+            <div class="quick-label">
+              <span data-icon="spark"></span>
+              一句话添加
+            </div>
+            <div class="quick-row">
+              <input id="quickInput" type="text" autocomplete="off"
+                placeholder="明天 15:00 交报告 2小时 高优先级" aria-label="快速添加任务" />
+              <button id="quickBtn" aria-label="添加任务" data-icon="arrow-up"></button>
+            </div>
+            <div class="quick-hint" id="quickHint">自动识别日期、时长和优先级</div>
+            <div class="quick-preview" id="quickPreview" hidden></div>
+          </div>
+
+          <div class="queue-head">
+            <div>
+              <div class="panel-kicker">BACKLOG</div>
+              <h2>待办队列</h2>
+            </div>
+            <span class="queue-count" id="queueCount">0</span>
+          </div>
+
+          <div class="risk-stack" id="riskStack"></div>
+
+          <div class="queue-scroll" id="queueScroll">
+            <div id="inboxWrap"></div>
+            <div id="queueWrap"></div>
+            <div class="queue-empty" id="queueEmpty" hidden>
+              <div class="empty-mark">✓</div>
+              <strong>队列清空了</strong>
+              <span>用上方的一句话添加，或点「新建任务」。</span>
+            </div>
+          </div>
+        </aside>
+      </div>
+    </main>
+  </div>
+
+  <nav class="mobile-nav" aria-label="移动端导航">
+    <button type="button" data-mobile="today">
+      <span data-icon="sun"></span><em>今日</em>
+    </button>
+    <button type="button" data-mobile="queue">
+      <span data-icon="inbox"></span><em>待办</em>
+    </button>
+    <button type="button" class="mobile-add" data-mobile="new" aria-label="新建任务">
+      <span data-icon="plus"></span>
+    </button>
+    <button type="button" data-mobile="completed">
+      <span data-icon="check"></span><em>完成</em>
+    </button>
+    <button type="button" data-mobile="settings">
+      <span data-icon="sliders"></span><em>设置</em>
+    </button>
+  </nav>
+
+  <div class="toast" id="toast" role="status" aria-live="polite"></div>
+  <div id="modalRoot"></div>
+
+  <div class="fatal" id="fatal" hidden>
+    <div class="fatal-card">
+      <div class="eyebrow">CONNECTION LOST</div>
+      <h2>本地服务没有响应</h2>
+      <p id="fatalText">请确认启动窗口仍在运行，然后重试。</p>
+      <button class="btn primary" id="retryBtn">重新连接</button>
+    </div>
+  </div>
+
+  <script src="engine.js"></script>
+  <script src="local-backend.js"></script>
+  <script src="app.js"></script>
+  <script>
+    if ('serviceWorker' in navigator && location.protocol !== 'file:') {
+      window.addEventListener('load', () => navigator.serviceWorker.register('sw.js').catch(() => {}));
+    }
+  </script>
+</body>
+</html>
