@@ -10,6 +10,7 @@
     lunchEnd: "13:30",
     bufferMin: 10,
     arriveEarlyMin: 5,
+    quickAddNoTime: "schedule",
   };
 
   const TRAVEL_LABELS = {
@@ -61,6 +62,7 @@
       lunchEnd: raw.lunchEnd || "13:30",
       bufferMin: Math.max(0, Math.min(60, Number(raw.bufferMin) || 0)),
       arriveEarlyMin: Math.max(0, Math.min(180, raw.arriveEarlyMin == null ? 5 : Number(raw.arriveEarlyMin) || 0)),
+      quickAddNoTime: raw.quickAddNoTime === "inbox" ? "inbox" : "schedule",
     };
   }
 
