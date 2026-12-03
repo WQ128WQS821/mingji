@@ -112,7 +112,7 @@
         <span class="mobile-note-tape" aria-hidden="true"></span>
         <div class="mobile-note-head"><span>今日便签</span><span id="mobileNoteDate">—</span></div>
         <div class="mobile-note-next"><span class="mobile-note-time" id="mobileNoteTime">—</span><div><strong id="mobileNoteTitle">今天没有安排</strong><span id="mobileNoteMeta">记一件小事，放进今天</span></div></div>
-        <div class="mobile-note-foot"><button type="button" id="mobileNoteInbox">收件箱 0</button><button type="button" id="mobileNoteJump">看时间轴 →</button></div>
+        <div class="mobile-note-foot"><button type="button" id="mobileNoteInbox">收件箱 0</button><button type="button" id="mobileNoteExpand">展开便签</button><button type="button" id="mobileNoteJump">看时间轴 →</button></div>
       </section>
 
       <div class="notice" id="notice" hidden>
@@ -203,6 +203,22 @@
         </aside>
       </div>
     </main>
+  </div>
+
+  <div class="note-sheet" id="noteSheet" hidden>
+    <div class="note-sheet-card" role="dialog" aria-modal="true" aria-label="今日便签">
+      <span class="note-sheet-tape" aria-hidden="true"></span>
+      <header class="note-sheet-head">
+        <div><span class="note-sheet-kicker">TODAY, ON PAPER</span><h2>今日便签</h2><span class="note-sheet-date" id="noteSheetDate"></span></div>
+        <button type="button" class="note-sheet-close" id="noteSheetClose" aria-label="关闭便签">×</button>
+      </header>
+      <div class="note-sheet-list" id="noteSheetList"></div>
+      <div class="note-sheet-empty" id="noteSheetEmpty" hidden><strong>今天还是空白</strong><span>在下面写一句，直接放进今天。</span></div>
+      <footer class="note-sheet-foot">
+        <div class="note-sheet-parse" id="noteQuickPreview" hidden></div>
+        <div class="note-sheet-input"><input id="noteQuickInput" type="text" autocomplete="off" placeholder="记一件事，比如：明天下午三点开会" /><button id="noteQuickBtn" type="button" aria-label="添加">+</button></div>
+      </footer>
+    </div>
   </div>
 
   <nav class="mobile-nav" aria-label="移动端导航">
