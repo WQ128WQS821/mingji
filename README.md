@@ -1,5 +1,7 @@
 # 铭记 MingJi · 手机版 PWA
 
+已发布地址：**https://wq128wqs821.github.io/mingji/**
+
 这是一个**完全本地**的手机版：任务保存在手机浏览器的 localStorage 中，不需要电脑，也不需要云同步。
 
 ## 在手机上安装
