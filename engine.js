@@ -3,11 +3,11 @@
   "use strict";
 
   const DEFAULT_SETTINGS = {
-    workdays: [0, 1, 2, 3, 4],
-    workStart: "09:00",
-    workEnd: "18:00",
-    lunchStart: "12:00",
-    lunchEnd: "13:30",
+    workdays: [0, 1, 2, 3, 4, 5, 6],
+    workStart: "00:00",
+    workEnd: "23:59",
+    lunchStart: "00:00",
+    lunchEnd: "00:00",
     bufferMin: 10,
     arriveEarlyMin: 5,
     quickAddNoTime: "schedule",
@@ -55,11 +55,11 @@
     days = Array.from(new Set(days)).sort();
     if (!days.length) days = [0, 1, 2, 3, 4];
     return {
-      workdays: days,
-      workStart: raw.workStart || "09:00",
-      workEnd: raw.workEnd || "18:00",
-      lunchStart: raw.lunchStart || "12:00",
-      lunchEnd: raw.lunchEnd || "13:30",
+      workdays: [0, 1, 2, 3, 4, 5, 6],
+      workStart: "00:00",
+      workEnd: "23:59",
+      lunchStart: "00:00",
+      lunchEnd: "00:00",
       bufferMin: Math.max(0, Math.min(60, Number(raw.bufferMin) || 0)),
       arriveEarlyMin: Math.max(0, Math.min(180, raw.arriveEarlyMin == null ? 5 : Number(raw.arriveEarlyMin) || 0)),
       quickAddNoTime: raw.quickAddNoTime === "inbox" ? "inbox" : "schedule",
@@ -67,29 +67,11 @@
   }
 
   function defaultPlanDate(settings, now) {
-    const day = new Date(now);
-    if (clock(pad(day.getHours()) + ":" + pad(day.getMinutes())) >= clock(settings.workEnd)) {
-      day.setDate(day.getDate() + 1);
-    }
-    for (let i = 0; i < 14; i += 1) {
-      if (settings.workdays.includes(day.getDay())) return dateKey(day);
-      day.setDate(day.getDate() + 1);
-    }
     return dateKey(now);
   }
 
   function workWindows(dayKey, settings) {
-    const d = parseKey(dayKey);
-    if (!settings.workdays.includes(d.getDay())) return [];
-    const start = atTime(dayKey, settings.workStart);
-    const end = atTime(dayKey, settings.workEnd);
-    if (end <= start) return [];
-    const lunchStart = atTime(dayKey, settings.lunchStart);
-    const lunchEnd = atTime(dayKey, settings.lunchEnd);
-    if (start < lunchStart && lunchStart < lunchEnd && lunchEnd < end) {
-      return [[start, lunchStart], [lunchEnd, end]];
-    }
-    return [[start, end]];
+    return [[atTime(dayKey, "00:00"), atTime(addDays(dayKey, 1), "00:00")]];
   }
 
   function mergeBusy(busy) {
@@ -193,6 +175,7 @@
     const conflictSeen = new Set();
     const fixedBusy = [];
     const fixedEvents = [];
+    const exactEvents = [];
     const travelBusy = [];
     const busy = [];
 
@@ -254,6 +237,52 @@
       busy.push([a, new Date(b.getTime() + settings.bufferMin * 60000)]);
     });
 
+    tasks.filter((t) => t.status !== "done" && t.startAt && !t.fixedStart && !t.pinnedStart).forEach((task) => {
+      const start = new Date(task.startAt);
+      if (Number.isNaN(start.getTime()) || start > horizonStop) return;
+      const estimate = Math.max(5, Number(task.estimateMin) || 30);
+      const end = new Date(start.getTime() + estimate * 60000);
+      let risk = "";
+      if (end <= now) {
+        risk = "你指定的准确时间已过，任务仍未完成。";
+        addRisk(task.id, "exact-past", risk, task.title);
+      }
+      const travel = travelInfo(task, settings);
+      if (travel) {
+        const depart = new Date(start.getTime() - travel.total * 60000);
+        if (depart < now) {
+          const late = "建议出发时间已过，可能来不及。";
+          risk = (risk + " " + late).trim();
+          addRisk(task.id, "travel-late", late, task.title);
+        }
+        addTravel(task, travel, depart, start, risk);
+        travelBusy.push([depart, start, task]);
+        busy.push([depart, start]);
+      }
+      if (overlapsAny(start, end, fixedBusy)) {
+        const message = "与固定日程冲突，时间已保持不动。";
+        risk = (risk + " " + message).trim();
+        addConflict(task.id, "", "exact-fixed", message, task.title, start, end);
+      }
+      exactEvents.forEach(([a, b, other]) => {
+        if (start < b && end > a) {
+          const message = "与「" + other.title + "」的准确时间重叠。";
+          risk = (risk + " " + message).trim();
+          addConflict(task.id, other.id, "exact-exact", message, task.title, new Date(Math.max(start, a)), new Date(Math.min(end, b)));
+        }
+      });
+      const due = task.dueAt ? new Date(task.dueAt) : null;
+      if (due && end > due) {
+        const message = "准确安排结束时间晚于截止时间。";
+        risk = (risk + " " + message).trim();
+        addRisk(task.id, "deadline", message, task.title);
+      }
+      const block = decorate(makeBlock(task, start, end, "exact", "按你指定的时间", risk), travel, start);
+      blocks.push(block);
+      exactEvents.push([start, end, task]);
+      busy.push([start, new Date(end.getTime() + settings.bufferMin * 60000)]);
+    });
+
     tasks.filter((t) => t.status !== "done" && t.pinnedStart).forEach((task) => {
       const pin = new Date(task.pinnedStart);
       if (pin > horizonStop) return;
@@ -273,16 +302,21 @@
         risk = "与固定日程冲突，请调整锁定时间。";
         addConflict(task.id, "", "pinned-fixed", risk, task.title, start, end);
       }
+      if (overlapsAny(start, end, exactEvents.map(([a, b]) => [a, b]))) {
+        risk = (risk + " 与准确时间任务冲突。").trim();
+        addConflict(task.id, "", "pinned-exact", "与准确时间任务冲突。", task.title, start, end);
+      }
       const block = decorate(makeBlock(task, start, end, "manual", "手动锁定", risk), travel, start);
       blocks.push(block);
       busy.push([start, new Date(end.getTime() + settings.bufferMin * 60000)]);
     });
 
-    const pending = tasks.filter((t) => t.status !== "done" && !t.fixedStart && !t.pinnedStart && (t.dueAt || t.notBefore)).map((t) => {
+    const pending = tasks.filter((t) => t.status !== "done" && !t.fixedStart && !t.startAt && !t.pinnedStart && (t.dueAt || t.notBefore || t.day)).map((t) => {
       const due = t.dueAt ? new Date(t.dueAt) : null;
       const nb = t.notBefore ? new Date(t.notBefore) : null;
+      const day = t.day || null;
       const anchor = due || nb;
-      return { task: t, due, nb, anchor, priority: Number(t.priority) || 0, overdue: Boolean(due && due < now) };
+      return { task: t, due, nb, day, anchor, priority: Number(t.priority) || 0, overdue: Boolean(due && due < now) };
     }).sort((a, b) => {
       if (a.overdue !== b.overdue) return a.overdue ? -1 : 1;
       if (a.due && b.due) return a.due - b.due;
@@ -294,9 +328,10 @@
     const days = [];
     for (let d = today; d <= horizonEnd; d = addDays(d, 1)) days.push(d);
 
-    function findSlot(earliest, duration, deadline, travelTotal) {
+    function findSlot(earliest, duration, deadline, travelTotal, onlyDay) {
       const durationMs = duration * 60000;
       for (const day of days) {
+        if (onlyDay && day !== onlyDay) continue;
         if (parseKey(day) < new Date(earliest.getFullYear(), earliest.getMonth(), earliest.getDate())) continue;
         for (const [gs, ge] of freeGaps(workWindows(day, settings), busy)) {
           let start = new Date(Math.max(gs, earliest));
@@ -313,14 +348,18 @@
       return null;
     }
 
-    pending.forEach(({ task, due, nb }) => {
+    pending.forEach(({ task, due, nb, day }) => {
       const travel = travelInfo(task, settings);
       const estimate = Math.max(5, Math.min(720, Number(task.estimateMin) || 30));
-      const earliest = nb && nb > now ? nb : now;
-      let start = findSlot(earliest, estimate, due, travel ? travel.total : 0);
+      let earliest = nb && nb > now ? nb : now;
+      if (day) {
+        const dayStart = atTime(day, "00:00");
+        if (dayStart > earliest) earliest = dayStart;
+      }
+      let start = findSlot(earliest, estimate, due, travel ? travel.total : 0, day);
       let late = false;
       if (!start) {
-        start = findSlot(earliest, estimate, null, travel ? travel.total : 0);
+        start = findSlot(earliest, estimate, null, travel ? travel.total : 0, day);
         late = Boolean(start);
       }
       if (!start) {
@@ -352,6 +391,7 @@
       blocks.forEach((block) => {
         if (block.id === task.id && ["auto", "manual", "fixed"].includes(block.kind)) return;
         if (block.kind === "travel" && block.travelFor === task.id) return;
+        if (block.kind === "exact" && block.id === task.id) return;
         const bs = new Date(block.start);
         const be = new Date(block.end);
         if (ts < be && te > bs) {
@@ -377,7 +417,7 @@
       });
       available = Math.max(0, available - fixedMin);
       let scheduled = 0;
-      blocks.filter((b) => b.date === day && ["auto", "manual", "travel"].includes(b.kind)).forEach((b) => {
+      blocks.filter((b) => b.date === day && ["auto", "manual", "exact", "travel"].includes(b.kind)).forEach((b) => {
         const a = new Date(b.start);
         const z = new Date(b.end);
         windows.forEach(([ws, we]) => {
@@ -392,7 +432,7 @@
         scheduledMin: Math.min(available, scheduled),
         remainingMin: Math.max(0, available - scheduled),
         blockCount: blocks.filter((b) => b.date === day).length,
-        isWorkday: settings.workdays.includes(parseKey(day).getDay()),
+        isWorkday: true,
       };
     });
 
@@ -411,7 +451,7 @@
       summary: {
         activeCount: active.length,
         doneCount: tasks.filter((t) => t.status === "done").length,
-        scheduledCount: blocks.filter((b) => ["auto", "manual"].includes(b.kind)).length,
+        scheduledCount: blocks.filter((b) => ["auto", "manual", "exact"].includes(b.kind)).length,
         travelCount: blocks.filter((b) => b.kind === "travel").length,
         riskCount: risks.length,
         conflictCount: conflicts.length,
@@ -619,6 +659,8 @@
     const base = date.value ? dateKey(date.value) : dateKey(now);
     let dueAt = null;
     let notBefore = null;
+    let startAt = null;
+    let planDay = null;
     let fixedStart = null;
     let fixedEnd = null;
 
@@ -634,10 +676,10 @@
       const first = combine(times[0], base);
       const second = combine(times[1], base);
       if (firstRole === "start" || secondRole === "due") {
-        notBefore = first;
+        startAt = first;
         dueAt = second;
-        if (dueAt <= notBefore) dueAt = new Date(dueAt.getTime() + 86400000);
-        assumptions.push("识别到两个时间，按“开始 + 截止”处理。");
+        if (dueAt <= startAt) dueAt = new Date(dueAt.getTime() + 86400000);
+        assumptions.push("按你给的开始时间精确安排，并保留截止时间。");
       } else {
         dueAt = first;
         notBefore = second;
@@ -649,8 +691,10 @@
       const role = classify(item);
       let value = combine(item, base);
       if (!date.value && value <= new Date(now.getTime() + 60000)) value = new Date(value.getTime() + 86400000);
-      if (role === "start") notBefore = value;
-      else if (role === "event") {
+      if (role === "start") {
+        startAt = value;
+        assumptions.push("按你给的开始时间精确安排。");
+      } else if (role === "event") {
         fixedStart = value;
         fixedEnd = new Date(value.getTime() + (hasEstimate ? estimate : 60) * 60000);
         estimate = Math.round((fixedEnd - fixedStart) / 60000);
@@ -661,9 +705,11 @@
       }
       if (!hasEstimate && role !== "event") assumptions.push("未说明用时，默认按 30 分钟计算。");
     } else if (date.value) {
-      const value = atTime(base, "18:00");
+      const value = atTime(base, "23:59");
       dueAt = value;
-      assumptions.push("未说明时间，按 18:00 截止处理。");
+      notBefore = atTime(base, "09:00");
+      planDay = base;
+      assumptions.push("未说明时间，按当天 09:00 后安排。");
     }
 
     let title = removeSpans(text, spans);
@@ -681,6 +727,8 @@
       estimateMin: estimate,
       dueAt: dueAt ? dueAt.toISOString() : null,
       notBefore: notBefore ? notBefore.toISOString() : null,
+      startAt: startAt ? startAt.toISOString() : null,
+      day: planDay,
       fixedStart: fixedStart ? fixedStart.toISOString() : null,
       fixedEnd: fixedEnd ? fixedEnd.toISOString() : null,
       pinnedStart: null,
@@ -692,6 +740,28 @@
       arriveEarlyMin: null,
       assumptions,
     };
+  }
+
+  function parseQuickAddMany(raw, nowInput) {
+    const source = String(raw || "").trim();
+    if (!source) throw new Error("请输入任务内容。");
+    const now = nowInput ? new Date(nowInput) : new Date();
+    const listRe = /((?:今天|今日|明天|明日|后天|大后天)(?:\s*(?:和|、|与|及|,|，|\/)\s*(?:今天|今日|明天|明日|后天|大后天))+)/;
+    const match = source.match(listRe);
+    if (!match) return [parseQuickAdd(source, now)];
+    const tokens = [];
+    for (const token of match[1].match(/今天|今日|明天|明日|后天|大后天/g) || []) {
+      if (!tokens.includes(token)) tokens.push(token);
+    }
+    if (tokens.length < 2) return [parseQuickAdd(source, now)];
+    return tokens.map((token) => {
+      const variant = source.slice(0, match.index) + token + source.slice(match.index + match[0].length);
+      const task = parseQuickAdd(variant, now);
+      task.title = String(task.title || "").replace(/^都要?|^都/, "").trim() || task.title;
+      if (!Array.isArray(task.assumptions)) task.assumptions = [];
+      task.assumptions.unshift("识别为 " + tokens.length + " 天安排，已拆成独立任务。");
+      return task;
+    });
   }
 
   function parseDate(text, now) {
@@ -746,6 +816,7 @@
     normalizeSettings,
     buildPlan,
     parseQuickAdd,
+    parseQuickAddMany,
     travelBuffer,
     defaultPlanDate,
     dateKey,
