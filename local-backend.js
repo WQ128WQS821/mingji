@@ -63,6 +63,8 @@
       estimateMin: estimate,
       dueAt: base.dueAt || null,
       notBefore: base.notBefore || null,
+      startAt: base.startAt || null,
+      day: base.day || null,
       fixedStart,
       fixedEnd,
       pinnedStart: base.pinnedStart || null,
@@ -78,11 +80,11 @@
   }
 
   function applyQuickDefaults(parsed, settings, now) {
-    if (parsed.dueAt || parsed.notBefore || parsed.fixedStart || parsed.pinnedStart) return parsed;
+    if (parsed.dueAt || parsed.notBefore || parsed.startAt || parsed.fixedStart || parsed.pinnedStart) return parsed;
     if ((settings || {}).quickAddNoTime !== "schedule") return parsed;
-    parsed.notBefore = now.toISOString();
+    parsed.startAt = now.toISOString();
     if (!Array.isArray(parsed.assumptions)) parsed.assumptions = [];
-    parsed.assumptions.push("未写时间，已安排到最近可用时间。");
+    parsed.assumptions.push("未写时间，已安排在现在。");
     return parsed;
   }
 
@@ -176,8 +178,9 @@
     if (path === "/api/parse" && method === "POST") {
       const payload = await body(init);
       const data = load();
-      const parsed = applyQuickDefaults(ENGINE.parseQuickAdd(String(payload.text || "")), data.settings, new Date());
-      return respond({ parsed });
+      const now = new Date();
+      const parsed = ENGINE.parseQuickAddMany(String(payload.text || "")).map((item) => applyQuickDefaults(item, data.settings, now));
+      return respond({ parsed: parsed[0], count: parsed.length, all: parsed });
     }
 
     if (path === "/api/tasks" && method === "POST") {
@@ -211,9 +214,10 @@
     if (path === "/api/quick-add" && method === "POST") {
       const payload = await body(init);
       const data = load();
-      const parsed = applyQuickDefaults(ENGINE.parseQuickAdd(String(payload.text || "")), data.settings, new Date());
-      const task = normalizeTask(parsed);
-      data.tasks.push(task);
+      const now = new Date();
+      const parsed = ENGINE.parseQuickAddMany(String(payload.text || "")).map((item) => applyQuickDefaults(item, data.settings, now));
+      const tasks = parsed.map((item) => normalizeTask(item));
+      data.tasks.push(...tasks);
       save(data);
       return respond(statePayload(queryDate(url)), 201);
     }
