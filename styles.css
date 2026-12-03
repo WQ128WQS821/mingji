@@ -790,6 +790,114 @@ h1 {
   height: 13px;
 }
 
+/* ---------- mobile sticky card ---------- */
+
+.mobile-note { display: none; }
+
+@media (max-width: 820px) {
+  .mobile-note {
+    position: relative;
+    display: block;
+    margin: 2px 0 12px;
+    padding: 14px 15px 11px;
+    border: 1px solid rgba(190, 174, 142, 0.45);
+    border-radius: 4px 4px 14px 4px;
+    background:
+      linear-gradient(180deg, rgba(255,255,255,0.45), transparent 42%),
+      #fbf2dd;
+    box-shadow: 0 10px 24px rgba(90, 72, 43, 0.12), inset 0 0 0 1px rgba(255,255,255,0.35);
+    transform: rotate(-0.35deg);
+  }
+
+  .mobile-note::after {
+    content: "";
+    position: absolute;
+    right: 10px;
+    bottom: 8px;
+    width: 34px;
+    height: 34px;
+    border: 1.5px solid rgba(217, 91, 61, 0.45);
+    border-radius: 50%;
+    opacity: 0.65;
+  }
+
+  .mobile-note-tape {
+    position: absolute;
+    top: -8px;
+    left: 50%;
+    width: 76px;
+    height: 18px;
+    background: rgba(203, 220, 185, 0.72);
+    transform: translateX(-50%) rotate(-1.5deg);
+  }
+
+  .mobile-note-head {
+    display: flex;
+    justify-content: space-between;
+    color: #8b7e66;
+    font-size: 8px;
+    letter-spacing: 0.08em;
+    text-transform: uppercase;
+  }
+
+  .mobile-note-next {
+    display: flex;
+    align-items: center;
+    gap: 11px;
+    margin-top: 10px;
+  }
+
+  .mobile-note-time {
+    min-width: 62px;
+    color: var(--accent);
+    font-family: Georgia, var(--font);
+    font-size: 24px;
+    font-variant-numeric: tabular-nums;
+    letter-spacing: -0.03em;
+  }
+
+  .mobile-note-next div {
+    display: flex;
+    flex-direction: column;
+    gap: 3px;
+    min-width: 0;
+  }
+
+  .mobile-note-next strong {
+    overflow: hidden;
+    color: var(--ink);
+    font-family: "KaiTi", var(--font);
+    font-size: 15px;
+    font-weight: 600;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+  }
+
+  .mobile-note-next div span {
+    overflow: hidden;
+    color: #8b7e66;
+    font-size: 9px;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+  }
+
+  .mobile-note-foot {
+    display: flex;
+    justify-content: space-between;
+    gap: 8px;
+    margin-top: 10px;
+    padding-top: 7px;
+    border-top: 1px dashed rgba(139, 126, 102, 0.25);
+  }
+
+  .mobile-note-foot button {
+    color: #8b6d55;
+    font-size: 8px;
+    text-decoration: underline;
+    text-underline-offset: 2px;
+  }
+}
+
 /* ---------- timeline ---------- */
 
 .timeline-frame {
@@ -1005,6 +1113,11 @@ h1 {
 
 .block.manual {
   box-shadow: inset 0 0 0 1px rgba(32, 49, 47, 0.16), 0 1px 2px rgba(32, 49, 47, 0.04);
+}
+
+.block.exact {
+  background: linear-gradient(100deg, #fdf3ee, #fbfcf9 78%);
+  box-shadow: inset 0 0 0 1px rgba(217, 91, 61, 0.12);
 }
 
 .block.risk {
@@ -2045,6 +2158,43 @@ body.modal-open {
 
 .weekday-picker label:has(input:checked) span {
   color: var(--teal);
+}
+
+.inbox-list {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+}
+
+.inbox-item {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  padding: 10px 12px;
+  border: 1px solid var(--line);
+  border-radius: 10px;
+  background: #fffefb;
+}
+
+.inbox-main {
+  min-width: 0;
+  flex: 1;
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+}
+
+.inbox-main strong {
+  overflow: hidden;
+  font-size: 12px;
+  font-weight: 600;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.inbox-main span {
+  color: var(--faint);
+  font-size: 9px;
 }
 
 .completed-list {
