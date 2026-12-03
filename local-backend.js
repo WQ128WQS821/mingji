@@ -77,6 +77,15 @@
     };
   }
 
+  function applyQuickDefaults(parsed, settings, now) {
+    if (parsed.dueAt || parsed.notBefore || parsed.fixedStart || parsed.pinnedStart) return parsed;
+    if ((settings || {}).quickAddNoTime !== "schedule") return parsed;
+    parsed.notBefore = now.toISOString();
+    if (!Array.isArray(parsed.assumptions)) parsed.assumptions = [];
+    parsed.assumptions.push("未写时间，已安排到最近可用时间。");
+    return parsed;
+  }
+
   function statePayload(date) {
     const data = load();
     const selected = date || null;
@@ -166,7 +175,8 @@
 
     if (path === "/api/parse" && method === "POST") {
       const payload = await body(init);
-      const parsed = ENGINE.parseQuickAdd(String(payload.text || ""));
+      const data = load();
+      const parsed = applyQuickDefaults(ENGINE.parseQuickAdd(String(payload.text || "")), data.settings, new Date());
       return respond({ parsed });
     }
 
@@ -200,9 +210,9 @@
 
     if (path === "/api/quick-add" && method === "POST") {
       const payload = await body(init);
-      const parsed = ENGINE.parseQuickAdd(String(payload.text || ""));
-      const task = normalizeTask(parsed);
       const data = load();
+      const parsed = applyQuickDefaults(ENGINE.parseQuickAdd(String(payload.text || "")), data.settings, new Date());
+      const task = normalizeTask(parsed);
       data.tasks.push(task);
       save(data);
       return respond(statePayload(queryDate(url)), 201);
