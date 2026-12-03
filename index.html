@@ -39,6 +39,11 @@
           <span>待办队列</span>
           <span class="nav-count" id="navQueueCount">0</span>
         </button>
+        <button class="nav-item" data-nav="inbox">
+          <span class="nav-icon" data-icon="inbox"></span>
+          <span>收件箱</span>
+          <span class="nav-count" id="inboxNavCount">0</span>
+        </button>
         <button class="nav-item" data-nav="completed">
           <span class="nav-icon" data-icon="check"></span>
           <span>已完成</span>
@@ -102,6 +107,13 @@
       </header>
 
       <section class="week-strip" id="weekStrip" aria-label="本周日期"></section>
+
+      <section class="mobile-note" id="mobileNote" aria-label="今日便签">
+        <span class="mobile-note-tape" aria-hidden="true"></span>
+        <div class="mobile-note-head"><span>今日便签</span><span id="mobileNoteDate">—</span></div>
+        <div class="mobile-note-next"><span class="mobile-note-time" id="mobileNoteTime">—</span><div><strong id="mobileNoteTitle">今天没有安排</strong><span id="mobileNoteMeta">记一件小事，放进今天</span></div></div>
+        <div class="mobile-note-foot"><button type="button" id="mobileNoteInbox">收件箱 0</button><button type="button" id="mobileNoteJump">看时间轴 →</button></div>
+      </section>
 
       <div class="notice" id="notice" hidden>
         <span class="notice-icon" data-icon="alert"></span>
@@ -199,6 +211,9 @@
     </button>
     <button type="button" data-mobile="queue">
       <span data-icon="inbox"></span><em>待办</em>
+    </button>
+    <button type="button" data-mobile="inbox">
+      <span data-icon="inbox"></span><em>收件箱</em>
     </button>
     <button type="button" class="mobile-add" data-mobile="new" aria-label="新建任务">
       <span data-icon="plus"></span>
