@@ -1,4 +1,4 @@
-const CACHE = "mingji-pwa-v4";
+const CACHE = "mingji-pwa-v5";
 const ASSETS = [
   "./",
   "./index.html",
