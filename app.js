@@ -54,6 +54,10 @@ const ui = {
   timelineRange: null,
   shouldScroll: false,
   toastTimer: null,
+  noteBusy: false,
+  notePreviewTimer: null,
+  notePreviewSeq: 0,
+  noteParsed: null,
 };
 
 const els = {};
@@ -318,6 +322,8 @@ function render() {
   renderNotice();
   renderTimeline();
   renderMobileNote();
+  const noteSheet = document.getElementById("noteSheet");
+  if (noteSheet && !noteSheet.hidden) renderNoteSheet();
   renderQueue();
   renderRisk();
   hydrateIcons();
@@ -418,6 +424,107 @@ function renderMobileNote() {
   const inboxCount = (ui.data.tasks || []).filter((item) => item.status !== "done" && isInboxTask(item)).length;
   const inboxButton = document.getElementById("mobileNoteInbox");
   if (inboxButton) inboxButton.textContent = "收件箱 " + inboxCount;
+}
+
+function openNoteSheet() {
+  const sheet = document.getElementById("noteSheet");
+  if (!sheet || !ui.data) return;
+  sheet.hidden = false;
+  document.body.classList.add("note-sheet-open");
+  renderNoteSheet();
+}
+
+function closeNoteSheet() {
+  const sheet = document.getElementById("noteSheet");
+  if (!sheet) return;
+  sheet.hidden = true;
+  document.body.classList.remove("note-sheet-open");
+}
+
+function renderNoteSheet() {
+  const list = document.getElementById("noteSheetList");
+  const empty = document.getElementById("noteSheetEmpty");
+  if (!list) return;
+  const date = document.getElementById("noteSheetDate");
+  if (date) date.textContent = relativeTitle(ui.selectedDate) + " · " + dateLabel(ui.selectedDate);
+  const blocks = dayBlocks(ui.selectedDate);
+  const rows = blocks.map((block) => {
+    const isTravel = block.kind === "travel";
+    const label = isTravel ? "出行" : block.kind === "fixed" ? "固定" : block.kind === "exact" ? "按时间" : block.kind === "manual" ? "锁定" : "自动";
+    const meta = isTravel
+      ? travelModeLabel(block.travelMode) + " " + (block.travelMinutes || 0) + " 分钟" + (block.departBy ? " · " + timeOfIso(block.departBy) + " 出发" : "")
+      : formatDuration(block.estimateMin) + (block.project ? " · " + block.project : "") + (block.departBy ? " · " + timeOfIso(block.departBy) + " 出发" : "");
+    return '<div class="note-sheet-item' + (block.status === "done" ? " done" : "") + '" data-id="' + attr(block.id) + '">' +
+      '<span class="note-sheet-time">' + timeOfIso(block.start) + "</span>" +
+      '<span class="note-sheet-body"><span class="note-sheet-title">' + escapeHtml(block.title) + '</span><span class="note-sheet-meta">' + escapeHtml(meta) + "</span></span>" +
+      '<span class="note-sheet-kind ' + block.kind + '">' + label + "</span>" +
+      (isTravel ? "" : '<button class="note-sheet-check" type="button" data-check="' + attr(block.id) + '" aria-label="' + (block.status === "done" ? "恢复" : "完成") + '">' + (block.status === "done" ? "✓" : "") + "</button>") +
+      "</div>";
+  }).join("");
+  list.innerHTML = rows;
+  if (empty) empty.hidden = blocks.length !== 0;
+}
+
+async function notePreview() {
+  const input = document.getElementById("noteQuickInput");
+  const box = document.getElementById("noteQuickPreview");
+  if (!input || !box) return;
+  const text = input.value.trim();
+  if (!text) {
+    box.hidden = true;
+    box.innerHTML = "";
+    ui.noteParsed = null;
+    return;
+  }
+  const seq = ++ui.notePreviewSeq;
+  try {
+    const result = await request("/api/parse", { method: "POST", body: JSON.stringify({ text }) });
+    if (seq !== ui.notePreviewSeq) return;
+    const parsed = result.parsed;
+    ui.noteParsed = parsed || null;
+    if (!parsed) { box.hidden = true; return; }
+    const parts = [];
+    if (Number(result.count) > 1) parts.push('<span class="chip">拆成 ' + Number(result.count) + " 天</span>");
+    if (parsed.fixedStart) parts.push('<span class="chip">固定 ' + escapeHtml(scheduleLabel(parsed.fixedStart)) + "</span>");
+    else if (parsed.startAt) parts.push('<span class="chip">按时间 ' + escapeHtml(scheduleLabel(parsed.startAt)) + "</span>");
+    else if (parsed.notBefore) parts.push('<span class="chip">最早 ' + escapeHtml(scheduleLabel(parsed.notBefore)) + "</span>");
+    else if (parsed.dueAt) parts.push('<span class="chip">截止 ' + escapeHtml(scheduleLabel(parsed.dueAt)) + "</span>");
+    else parts.push('<span class="chip">安排到现在</span>');
+    parts.push('<span class="chip">' + escapeHtml(parsed.title || "") + "</span>");
+    box.innerHTML = parts.join("");
+    box.hidden = false;
+  } catch (error) {
+    if (seq === ui.notePreviewSeq) box.hidden = true;
+  }
+}
+
+async function noteQuickAdd() {
+  if (ui.noteBusy) return;
+  const input = document.getElementById("noteQuickInput");
+  const text = input ? input.value.trim() : "";
+  if (!text) return;
+  ui.noteBusy = true;
+  const button = document.getElementById("noteQuickBtn");
+  if (button) button.disabled = true;
+  try {
+    const data = await request("/api/quick-add?date=" + encodeURIComponent(ui.selectedDate), {
+      method: "POST",
+      body: JSON.stringify({ text }),
+    });
+    if (input) input.value = "";
+    const preview = document.getElementById("noteQuickPreview");
+    if (preview) preview.hidden = true;
+    ui.noteParsed = null;
+    applyState(data);
+    renderNoteSheet();
+    showToast("已加入 · 便签已更新", "success");
+  } catch (error) {
+    showToast(error.message, "error");
+  } finally {
+    ui.noteBusy = false;
+    if (button) button.disabled = false;
+    if (input) input.focus();
+  }
 }
 
 function renderNotice() {
@@ -720,6 +827,45 @@ function bindEvents() {
   if (mobileNoteInbox) mobileNoteInbox.addEventListener("click", openInboxModal);
   const mobileNoteJump = document.getElementById("mobileNoteJump");
   if (mobileNoteJump) mobileNoteJump.addEventListener("click", () => document.querySelector(".timeline-panel").scrollIntoView({ behavior: "smooth", block: "start" }));
+  const mobileNoteExpand = document.getElementById("mobileNoteExpand");
+  if (mobileNoteExpand) mobileNoteExpand.addEventListener("click", openNoteSheet);
+  const noteSheet = document.getElementById("noteSheet");
+  if (noteSheet) {
+    noteSheet.addEventListener("click", (event) => { if (event.target === noteSheet) closeNoteSheet(); });
+    const noteClose = document.getElementById("noteSheetClose");
+    if (noteClose) noteClose.addEventListener("click", closeNoteSheet);
+    const noteList = document.getElementById("noteSheetList");
+    if (noteList) {
+      noteList.addEventListener("click", (event) => {
+        const check = event.target.closest("[data-check]");
+        if (check) {
+          event.stopPropagation();
+          const block = dayBlocks(ui.selectedDate).find((item) => item.id === check.getAttribute("data-check"));
+          if (block) toggleComplete(block);
+          return;
+        }
+        const row = event.target.closest("[data-id]");
+        if (row && row.classList.contains("note-sheet-item")) {
+          const task = getTask(row.getAttribute("data-id"));
+          if (task) {
+            closeNoteSheet();
+            openTaskModal(task);
+          }
+        }
+      });
+    }
+    const noteInput = document.getElementById("noteQuickInput");
+    if (noteInput) {
+      noteInput.addEventListener("input", () => {
+        window.clearTimeout(ui.notePreviewTimer);
+        ui.notePreviewTimer = window.setTimeout(notePreview, 240);
+      });
+      noteInput.addEventListener("keydown", (event) => { if (event.key === "Enter") noteQuickAdd(); });
+    }
+    const noteButton = document.getElementById("noteQuickBtn");
+    if (noteButton) noteButton.addEventListener("click", noteQuickAdd);
+  }
+
 
   document.getElementById("quickBtn").addEventListener("click", quickAdd);
   document.getElementById("quickInput").addEventListener("keydown", (event) => {
