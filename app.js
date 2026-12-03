@@ -217,8 +217,11 @@ function dayBlocks(key) {
 }
 
 function isWorkday(key) {
-  if (!ui.data) return false;
-  return (ui.data.settings.workdays || []).includes(parseDateKey(key).getDay());
+  return true;
+}
+
+function isInboxTask(task) {
+  return !task.fixedStart && !task.pinnedStart && !task.startAt && !task.dueAt && !task.notBefore && !task.day;
 }
 
 function minutesOfDay(iso) {
@@ -314,6 +317,7 @@ function render() {
   renderWeek();
   renderNotice();
   renderTimeline();
+  renderMobileNote();
   renderQueue();
   renderRisk();
   hydrateIcons();
@@ -328,6 +332,9 @@ function renderSidebar() {
 
   document.getElementById("navQueueCount").textContent = active.length;
   document.getElementById("navDoneCount").textContent = done.length;
+  const inboxCount = data.tasks.filter((task) => task.status !== "done" && isInboxTask(task)).length;
+  const inboxNav = document.getElementById("inboxNavCount");
+  if (inboxNav) inboxNav.textContent = inboxCount;
   document.getElementById("rhythmLabel").textContent = ui.selectedDate === todayKey() ? "今日节奏" : "当日节奏";
   document.getElementById("rhythmStatus").textContent = info.availableMin === 0 ? "休息" : pct >= 90 ? "满载" : "自动";
   document.getElementById("rhythmPercent").textContent = info.availableMin === 0 ? "—" : pct + "%";
@@ -351,7 +358,7 @@ function renderTopbar() {
   document.getElementById("eyebrow").textContent =
     WEEKDAYS_FULL[d.getDay()] + " · " + d.getFullYear() + "." + pad(d.getMonth() + 1) + "." + pad(d.getDate());
   document.getElementById("dateTitle").textContent = relativeTitle(ui.selectedDate);
-  document.getElementById("titleChip").textContent = isWorkday(ui.selectedDate) ? "自动排程" : "休息日";
+  document.getElementById("titleChip").textContent = "全天可排";
 
   const prev = document.getElementById("prevDay");
   const next = document.getElementById("nextDay");
@@ -368,16 +375,14 @@ function renderWeek() {
     const key = addDays(start, i);
     const d = parseDateKey(key);
     const info = dayInfo(key);
-    const work = isWorkday(key);
     let loadClass = "";
-    if (!work) loadClass = "off";
-    else if (info.availableMin > 0) {
+    if (info.availableMin > 0) {
       const pct = info.scheduledMin / info.availableMin;
       loadClass = pct >= 0.85 ? "high" : pct >= 0.5 ? "mid" : "free";
     }
     const selected = key === ui.selectedDate ? "selected" : "";
     const isToday = key === today ? "today" : "";
-    const loadTitle = work ? formatDuration(info.scheduledMin) + " 已排" : "休息日";
+    const loadTitle = formatDuration(info.scheduledMin) + " 已排";
     html += '<button class="day-pill ' + selected + " " + isToday + " " + loadClass + '" data-date="' + key + '" title="' + attr(loadTitle) + '">' +
       '<span class="weekday">' + (key === today ? "今天" : WEEKDAYS[d.getDay()]) + "</span>" +
       "<strong>" + d.getDate() + "</strong>" +
@@ -385,6 +390,34 @@ function renderWeek() {
       "</button>";
   }
   document.getElementById("weekStrip").innerHTML = html;
+}
+
+function renderMobileNote() {
+  const card = document.getElementById("mobileNote");
+  if (!card) return;
+  const blocks = dayBlocks(ui.selectedDate);
+  const tasks = blocks.filter((block) => block.kind !== "travel");
+  const travels = blocks.filter((block) => block.kind === "travel");
+  const now = currentClock();
+  const travel = travels.find((block) => new Date(block.end) > now && new Date(block.start) <= new Date(now.getTime() + 12 * 3600 * 1000));
+  const task = tasks.find((block) => new Date(block.end) > now && new Date(block.start) <= new Date(now.getTime() + 12 * 3600 * 1000));
+  const next = travel && (!task || new Date(travel.start) < new Date(task.start)) ? travel : task;
+  document.getElementById("mobileNoteDate").textContent = relativeTitle(ui.selectedDate);
+  if (next) {
+    const isTravel = next.kind === "travel";
+    document.getElementById("mobileNoteTime").textContent = timeOfIso(next.start);
+    document.getElementById("mobileNoteTitle").textContent = isTravel ? "出发 · " + (next.location || "路上") : next.title;
+    document.getElementById("mobileNoteMeta").textContent = isTravel
+      ? travelModeLabel(next.travelMode) + " " + (next.travelMinutes || 0) + " 分钟"
+      : (next.departBy ? timeOfIso(next.departBy) + " 出发 · " : "") + formatDuration(next.estimateMin) + (next.kind === "fixed" ? " · 固定" : next.kind === "exact" ? " · 按时间" : "");
+  } else {
+    document.getElementById("mobileNoteTime").textContent = "—";
+    document.getElementById("mobileNoteTitle").textContent = "这一天还没有安排";
+    document.getElementById("mobileNoteMeta").textContent = "点下面的 + 记一件小事";
+  }
+  const inboxCount = (ui.data.tasks || []).filter((item) => item.status !== "done" && isInboxTask(item)).length;
+  const inboxButton = document.getElementById("mobileNoteInbox");
+  if (inboxButton) inboxButton.textContent = "收件箱 " + inboxCount;
 }
 
 function renderNotice() {
@@ -396,9 +429,7 @@ function renderNotice() {
   const risks = ui.data.plan.risks || [];
   const conflicts = ui.data.plan.conflicts || [];
   const pct = info.availableMin > 0 ? info.scheduledMin / info.availableMin : 0;
-  const now = currentClock();
-  const workEnd = clockToMinutes(ui.data.settings.workEnd || "18:00");
-  const nowMinutes = now.getHours() * 60 + now.getMinutes();
+
 
   if (conflicts.length > 0) {
     title.textContent = "检测到 " + conflicts.length + " 个时间冲突";
@@ -416,24 +447,6 @@ function renderNotice() {
     action.textContent = "查看";
     action.dataset.mode = "risk";
     action.dataset.task = risks[0].taskId || "";
-    notice.hidden = false;
-    return;
-  }
-
-  if (!isWorkday(ui.selectedDate)) {
-    title.textContent = "休息日，不自动排程";
-    text.textContent = "需要的话，仍然可以从右侧拖任务进来。";
-    action.textContent = "调整设置";
-    action.dataset.mode = "settings";
-    notice.hidden = false;
-    return;
-  }
-
-  if (ui.selectedDate === todayKey() && nowMinutes > workEnd) {
-    title.textContent = "今天已收工";
-    text.textContent = "明天的时间轴已经准备好了。";
-    action.textContent = "看明天";
-    action.dataset.mode = "tomorrow";
     notice.hidden = false;
     return;
   }
@@ -493,11 +506,11 @@ function renderTimeline() {
     const tiny = blockHeight < 33 ? " tiny" : "";
     const done = block.status === "done" ? " is-done" : "";
     const risk = block.risk ? " risk" : "";
-    const kind = block.kind === "fixed" ? " fixed" : block.kind === "manual" ? " manual" : block.kind === "travel" ? " travel" : "";
+    const kind = block.kind === "fixed" ? " fixed" : block.kind === "manual" ? " manual" : block.kind === "exact" ? " exact" : block.kind === "travel" ? " travel" : "";
     const draggable = block.kind !== "fixed" && block.kind !== "travel";
     const timeText = timeOfIso(block.start) + " – " + timeOfIso(block.end);
     const reason = [block.reason, block.riskMessage].filter(Boolean).join(" · ");
-    const lock = block.kind === "manual" ? '<span class="lock-chip">' + icon("lock") + "已锁定</span>" : "";
+    const lock = block.kind === "manual" ? '<span class="lock-chip">' + icon("lock") + "已锁定</span>" : block.kind === "exact" ? '<span class="lock-chip">按时间</span>' : "";
     const travelTag = block.kind === "travel" ? '<span class="lock-chip">' + icon("move") + "出行</span>" : "";
     const meta = block.kind === "fixed"
       ? '<span class="project-tag">固定日程</span>'
@@ -515,20 +528,9 @@ function renderTimeline() {
 
   const empty = document.getElementById("timelineEmpty");
   if (blocks.length === 0) {
-    const isToday = ui.selectedDate === todayKey();
-    const afterHours = isToday && currentClock().getHours() * 60 + currentClock().getMinutes() > clockToMinutes(settings.workEnd);
-    let title = "这一天还没有安排";
-    let text = "点“新建任务”，或双击时间轴添加。";
-    let mark = "＋";
-    if (!isWorkday(ui.selectedDate)) {
-      title = "休息日";
-      text = "自动排程会跳过这一天。需要时仍可拖入任务。";
-      mark = "☕";
-    } else if (afterHours) {
-      title = "今天收工了";
-      text = "明天的时间轴已经准备好。";
-      mark = "☾";
-    }
+    const title = "这一天还没有安排";
+    const text = "点“新建任务”，或双击时间轴添加。";
+    const mark = "＋";
     empty.innerHTML = '<div class="empty-mark">' + mark + "</div><strong>" + title + "</strong><span>" + text + "</span>";
     empty.hidden = false;
   } else {
@@ -586,8 +588,8 @@ function renderQueue() {
       return (a.priority || 2) - (b.priority || 2);
     });
 
-  const inbox = active.filter((task) => !task.dueAt && !task.notBefore);
-  const timed = active.filter((task) => task.dueAt || task.notBefore);
+  const inbox = active.filter(isInboxTask);
+  const timed = active.filter((task) => !isInboxTask(task));
   document.getElementById("queueCount").textContent = active.length;
   document.getElementById("queueEmpty").hidden = active.length !== 0;
 
@@ -613,9 +615,11 @@ function taskCardHtml(task) {
     : "";
   const due = task.dueAt
     ? '<span class="meta-chip ' + (overdue ? "overdue-text" : "") + '">' + icon("clock") + dueLabel(task.dueAt) + "</span>"
-    : task.notBefore
-      ? '<span class="meta-chip">' + icon("clock") + "最早 " + scheduleLabel(task.notBefore) + "</span>"
-      : '<span class="meta-chip">收件箱</span>';
+    : task.startAt
+      ? '<span class="meta-chip">' + icon("clock") + "按时间 " + scheduleLabel(task.startAt) + "</span>"
+      : task.notBefore
+        ? '<span class="meta-chip">' + icon("clock") + "最早 " + scheduleLabel(task.notBefore) + "</span>"
+        : '<span class="meta-chip">收件箱</span>';
   const location = task.location ? '<span class="meta-chip">' + icon("move") + escapeHtml(task.location) + "</span>" : "";
   const departure = block && block.departBy ? '<span class="meta-chip depart-text">' + timeOfIso(block.departBy) + " 出发</span>" : "";
   return '<article class="task-card' + (overdue ? " overdue" : "") + '" data-id="' + attr(task.id) + '" draggable="true">' +
@@ -675,6 +679,7 @@ function bindEvents() {
       if (nav === "queue") {
         document.getElementById("queuePanel").scrollIntoView({ behavior: "smooth", block: "start" });
       }
+      if (nav === "inbox") openInboxModal();
       if (nav === "completed") openCompletedModal();
       if (nav === "settings") openSettingsModal();
       if (nav === "new") openTaskModal();
@@ -692,6 +697,7 @@ function bindEvents() {
         document.getElementById("queuePanel").scrollIntoView({ behavior: "smooth", block: "nearest" });
         document.getElementById("quickInput").focus();
       }
+      if (nav === "inbox") openInboxModal();
       if (nav === "completed") openCompletedModal();
       if (nav === "settings") openSettingsModal();
     });
@@ -709,6 +715,11 @@ function bindEvents() {
       goToDate(addDays(todayKey(), 1));
     }
   });
+
+  const mobileNoteInbox = document.getElementById("mobileNoteInbox");
+  if (mobileNoteInbox) mobileNoteInbox.addEventListener("click", openInboxModal);
+  const mobileNoteJump = document.getElementById("mobileNoteJump");
+  if (mobileNoteJump) mobileNoteJump.addEventListener("click", () => document.querySelector(".timeline-panel").scrollIntoView({ behavior: "smooth", block: "start" }));
 
   document.getElementById("quickBtn").addEventListener("click", quickAdd);
   document.getElementById("quickInput").addEventListener("keydown", (event) => {
@@ -943,11 +954,13 @@ async function requestQuickPreview(text) {
     if (seq !== ui.quickPreviewSeq || !data.parsed) return;
     const parsed = data.parsed;
     const chips = [];
+    if (Number(data.count) > 1) chips.push('<span class="preview-chip">拆成 ' + Number(data.count) + ' 天</span>');
     if (parsed.fixedStart && parsed.fixedEnd) {
       chips.push('<span class="preview-chip fixed">日程</span>');
       chips.push('<span class="preview-chip">' + escapeHtml(scheduleLabel(parsed.fixedStart)) + " – " + timeOfIso(parsed.fixedEnd) + "</span>");
     } else {
       chips.push('<span class="preview-chip task">任务</span>');
+      if (parsed.startAt) chips.push('<span class="preview-chip">按时间 ' + escapeHtml(scheduleLabel(parsed.startAt)) + "</span>");
       if (parsed.notBefore) chips.push('<span class="preview-chip">最早 ' + escapeHtml(scheduleLabel(parsed.notBefore)) + "</span>");
       if (parsed.dueAt) chips.push('<span class="preview-chip">截止 ' + escapeHtml(dueLabel(parsed.dueAt)) + "</span>");
     }
@@ -1023,7 +1036,8 @@ function modalHead(kicker, title, subtitle) {
 function openTaskModal(task = null, prefill = {}) {
   const editing = Boolean(task);
   const fixed = Boolean(task && task.fixedStart);
-  const notBefore = task && task.notBefore ? splitIso(task.notBefore) : { date: "", time: "" };
+  const startValue = task && (task.startAt || task.notBefore) ? (task.startAt || task.notBefore) : null;
+  const notBefore = startValue ? splitIso(startValue) : { date: "", time: "" };
   const due = task && task.dueAt ? splitIso(task.dueAt) : { date: prefill.date || "", time: prefill.time || "" };
   const fixedStart = task && task.fixedStart ? splitIso(task.fixedStart) : { date: prefill.date || ui.selectedDate, time: prefill.time || "09:00" };
   const fixedEnd = task && task.fixedEnd ? splitIso(task.fixedEnd) : { date: prefill.date || ui.selectedDate, time: prefill.estimate ? addMinutesToTime(prefill.time || "09:00", prefill.estimate) : "10:00" };
@@ -1049,16 +1063,16 @@ function openTaskModal(task = null, prefill = {}) {
     '<form id="taskForm" novalidate><div class="modal-body">' +
       '<label class="field"><span>标题</span><input name="title" type="text" maxlength="120" autofocus placeholder="例如：完成课程设计报告" value="' + attr(title) + '" /></label>' +
       '<div class="mode-tabs" role="tablist">' +
-        '<button type="button" class="mode-tab ' + (mode === "task" ? "active" : "") + '" data-mode="task" role="tab">任务 · 最早开始</button>' +
+        '<button type="button" class="mode-tab ' + (mode === "task" ? "active" : "") + '" data-mode="task" role="tab">任务 · 准确开始</button>' +
         '<button type="button" class="mode-tab ' + (mode === "schedule" ? "active" : "") + '" data-mode="schedule" role="tab">日程 · 必须开始</button>' +
       '</div>' +
       '<div id="taskFields"' + (mode === "schedule" ? " hidden" : "") + '>' +
-        '<div class="field-row"><label class="field"><span>最早开始日期</span><input name="notBeforeDate" type="date" value="' + attr(notBefore.date) + '" /></label><label class="field"><span>最早开始时间</span><input name="notBeforeTime" type="time" value="' + attr(notBefore.time) + '" /></label></div>' +
+        '<div class="field-row"><label class="field"><span>准确开始日期</span><input name="notBeforeDate" type="date" value="' + attr(notBefore.date) + '" /></label><label class="field"><span>准确开始时间</span><input name="notBeforeTime" type="time" value="' + attr(notBefore.time) + '" /></label></div>' +
         '<div class="field-row"><label class="field"><span>截止日期</span><input name="dueDate" type="date" value="' + attr(due.date) + '" /></label><label class="field"><span>截止时间</span><input name="dueTime" type="time" value="' + attr(due.time) + '" /></label></div>' +
         '<div class="field-row"><label class="field"><span>预计用时</span><div class="input-with-suffix"><input name="estimateMin" type="number" min="5" max="720" step="5" value="' + attr(estimate) + '" /><em>分钟</em></div></label><label class="field"><span>优先级</span><select name="priority">' +
           [0, 1, 2, 3].map((p) => '<option value="' + p + '"' + (Number(priority) === p ? " selected" : "") + ">" + PRIORITY_LABELS[p] + " · " + ["紧急", "重要", "普通", "低"][p] + "</option>").join("") +
         '</select></label></div>' +
-        '<div class="form-note"><span>最早开始可以留空；截止也可以留空。</span><button class="link-btn" type="button" id="inboxBtn">设为收件箱</button></div>' +
+        '<div class="form-note"><span>填了开始时间就按这个时间精确安排；留空则按截止自动找空档。</span><button class="link-btn" type="button" id="inboxBtn">设为收件箱</button></div>' +
       '</div>' +
       '<div id="scheduleFields"' + (mode === "schedule" ? "" : " hidden") + '>' +
         '<div class="field-row"><label class="field"><span>开始日期</span><input name="fixedDate" type="date" value="' + attr(fixedStart.date) + '" /></label><label class="field"><span>开始时间</span><input name="fixedStartTime" type="time" value="' + attr(fixedStart.time) + '" /></label></div>' +
@@ -1104,10 +1118,10 @@ function openTaskModal(task = null, prefill = {}) {
   function selectedStart() {
     if (activeMode === "schedule") {
       if (!form.elements.fixedDate.value) return null;
-      return localIso(form.elements.fixedDate.value, form.elements.fixedStartTime.value || ui.data.settings.workStart || "09:00");
+      return localIso(form.elements.fixedDate.value, form.elements.fixedStartTime.value || "09:00");
     }
     if (!form.elements.notBeforeDate.value) return null;
-    return localIso(form.elements.notBeforeDate.value, form.elements.notBeforeTime.value || ui.data.settings.workStart || "09:00");
+    return localIso(form.elements.notBeforeDate.value, form.elements.notBeforeTime.value || "09:00");
   }
 
   function updateDeparturePreview() {
@@ -1192,6 +1206,8 @@ function openTaskModal(task = null, prefill = {}) {
       estimateMin: Number(form.elements.estimateMin.value) || 30,
       dueAt: null,
       notBefore: null,
+      startAt: null,
+      day: task ? task.day : null,
       fixedStart: null,
       fixedEnd: null,
       pinnedStart: task ? task.pinnedStart : null,
@@ -1205,10 +1221,10 @@ function openTaskModal(task = null, prefill = {}) {
     if (taskMode) {
       const startDate = form.elements.notBeforeDate.value;
       const dueDate = form.elements.dueDate.value;
-      if (startDate) payload.notBefore = localIso(startDate, form.elements.notBeforeTime.value || ui.data.settings.workStart || "09:00");
-      if (dueDate) payload.dueAt = localIso(dueDate, form.elements.dueTime.value || ui.data.settings.workEnd || "18:00");
-      if (payload.notBefore && payload.dueAt && new Date(payload.dueAt) <= new Date(payload.notBefore)) {
-        errorBox.textContent = "截止时间必须晚于最早开始时间。";
+      if (startDate) payload.startAt = localIso(startDate, form.elements.notBeforeTime.value || "09:00");
+      if (dueDate) payload.dueAt = localIso(dueDate, form.elements.dueTime.value || "23:59");
+      if (payload.startAt && payload.dueAt && new Date(payload.dueAt) <= new Date(payload.startAt)) {
+        errorBox.textContent = "截止时间必须晚于准确开始时间。";
         return;
       }
     } else {
@@ -1252,11 +1268,9 @@ function openTaskModal(task = null, prefill = {}) {
 function nextSlotPrefill() {
   const now = currentClock();
   let minutes = now.getHours() * 60 + now.getMinutes();
-  if (ui.selectedDate !== todayKey()) minutes = clockToMinutes(ui.data.settings.workStart);
+  if (ui.selectedDate !== todayKey()) minutes = 9 * 60;
   minutes = Math.ceil(minutes / 15) * 15;
-  const max = clockToMinutes(ui.data.settings.workEnd) || 18 * 60;
-  if (minutes < clockToMinutes(ui.data.settings.workStart)) minutes = clockToMinutes(ui.data.settings.workStart);
-  if (minutes >= max) minutes = Math.max(clockToMinutes(ui.data.settings.workStart), max - 60);
+  minutes = Math.max(0, Math.min(23 * 60 + 45, minutes));
   const hh = Math.floor(minutes / 60);
   const mm = minutes % 60;
   return { date: ui.selectedDate, time: pad(hh) + ":" + pad(mm), estimate: 30 };
@@ -1264,22 +1278,13 @@ function nextSlotPrefill() {
 
 function openSettingsModal() {
   const settings = ui.data.settings;
-  const days = ["一", "二", "三", "四", "五", "六", "日"];
   const html = '<div class="modal settings-modal" role="dialog" aria-modal="true">' +
-    modalHead("SETTINGS", "排程设置", "调整你的工作时间和自动排程规则。") +
+    modalHead("SETTINGS", "排程设置", "每天 00:00–24:00 都可安排；准确时间优先，冲突只提醒。") +
     '<form id="settingsForm" novalidate><div class="modal-body">' +
-      '<div class="settings-section"><h3 class="settings-title">工作时间</h3>' +
-        '<div class="field-row"><label class="field"><span>上班</span><input name="workStart" type="time" value="' + attr(settings.workStart) + '" /></label><label class="field"><span>下班</span><input name="workEnd" type="time" value="' + attr(settings.workEnd) + '" /></label></div>' +
-        '<div class="field-row"><label class="field"><span>午休开始</span><input name="lunchStart" type="time" value="' + attr(settings.lunchStart) + '" /></label><label class="field"><span>午休结束</span><input name="lunchEnd" type="time" value="' + attr(settings.lunchEnd) + '" /></label></div>' +
+      '<div class="settings-section"><h3 class="settings-title">排程规则</h3>' +
         '<div class="field-row"><label class="field"><span>任务间隔缓冲</span><div class="input-with-suffix"><input name="bufferMin" type="number" min="0" max="60" step="5" value="' + attr(settings.bufferMin) + '" /><em>分钟</em></div></label><label class="field"><span>默认提前到达</span><div class="input-with-suffix"><input name="arriveEarlyMin" type="number" min="0" max="180" step="5" value="' + attr(settings.arriveEarlyMin || 5) + '" /><em>分钟</em></div></label></div>' +
-        '<label class="field"><span>一句话添加没写时间</span><select name="quickAddNoTime"><option value="schedule"' + (settings.quickAddNoTime !== "inbox" ? " selected" : "") + '>安排到最近可用时间</option><option value="inbox"' + (settings.quickAddNoTime === "inbox" ? " selected" : "") + '>先放进收件箱</option></select></label>' +
-      '</div>' +
-      '<div class="settings-section"><h3 class="settings-title">工作日</h3>' +
-        '<div class="weekday-picker">' + days.map((label, index) => {
-          const value = (index + 1) % 7;
-          return '<label><input type="checkbox" name="workday" value="' + value + '"' + (settings.workdays.includes(value) ? " checked" : "") + " /><span>" + label + "</span></label>";
-        }).join("") + "</div>" +
-        '<p class="settings-note">自动排程只会占用工作日的工作时间；固定日程不受影响。</p>' +
+        '<label class="field"><span>一句话添加没写时间</span><select name="quickAddNoTime"><option value="schedule"' + (settings.quickAddNoTime !== "inbox" ? " selected" : "") + '>安排到今天现在</option><option value="inbox"' + (settings.quickAddNoTime === "inbox" ? " selected" : "") + '>先放进收件箱</option></select></label>' +
+        '<p class="settings-note">每天 00:00–24:00 都可排；准确开始时间不会被自动挪动，冲突只标红。</p>' +
       '</div>' +
       '<div class="settings-section"><h3 class="settings-title">数据与演示</h3>' +
         '<div class="danger-zone"><div><strong>重新载入示例数据</strong><span>会替换当前全部任务，不影响设置。</span></div><button class="mini-btn" type="button" id="demoBtn">载入示例</button></div>' +
@@ -1329,20 +1334,10 @@ function openSettingsModal() {
     event.preventDefault();
     const errorBox = document.getElementById("settingsError");
     errorBox.textContent = "";
-    const workdays = Array.from(form.querySelectorAll('input[name="workday"]:checked')).map((input) => Number(input.value));
-    if (!workdays.length) {
-      errorBox.textContent = "至少选择一个工作日。";
-      return;
-    }
     const payload = {
-      workStart: form.elements.workStart.value,
-      workEnd: form.elements.workEnd.value,
-      lunchStart: form.elements.lunchStart.value,
-      lunchEnd: form.elements.lunchEnd.value,
       bufferMin: Number(form.elements.bufferMin.value) || 0,
       arriveEarlyMin: Number(form.elements.arriveEarlyMin.value) || 0,
       quickAddNoTime: form.elements.quickAddNoTime.value === "inbox" ? "inbox" : "schedule",
-      workdays,
     };
     const save = document.getElementById("saveSettings");
     save.disabled = true;
@@ -1360,6 +1355,44 @@ function openSettingsModal() {
       save.disabled = false;
       save.textContent = "保存设置";
     }
+  });
+}
+
+function openInboxModal() {
+  const inbox = ui.data.tasks
+    .filter((task) => task.status !== "done" && isInboxTask(task))
+    .sort((a, b) => (a.priority || 2) - (b.priority || 2));
+  const list = inbox.length
+    ? '<div class="inbox-list">' + inbox.map((task) =>
+      '<div class="inbox-item"><div class="inbox-main"><strong>' + escapeHtml(task.title) + '</strong><span>' + formatDuration(task.estimateMin) + (task.project ? " · " + escapeHtml(task.project) : "") + '</span></div>' +
+      '<button class="mini-btn" type="button" data-plan="' + attr(task.id) + '">安排</button>' +
+      '<button class="mini-btn" type="button" data-finish="' + attr(task.id) + '">完成</button></div>'
+    ).join("") + "</div>"
+    : '<div class="queue-empty" style="min-height:220px"><div class="empty-mark">✓</div><strong>收件箱是空的</strong><span>没有写时间的任务会先放在这里。</span></div>';
+  openModal('<div class="modal wide inbox-modal" role="dialog" aria-modal="true">' +
+    modalHead("INBOX", "收件箱", "还没安排时间的任务。点“安排”把它们放进时间轴。") +
+    '<div class="modal-body">' + list + '</div>' +
+    '<div class="modal-actions"><div class="spacer"></div><button class="btn ghost" type="button" data-close>关闭</button></div></div>');
+  const root = document.getElementById("modalRoot");
+  root.querySelectorAll("[data-plan]").forEach((button) => {
+    button.addEventListener("click", () => {
+      const task = getTask(button.getAttribute("data-plan"));
+      if (task) openTaskModal(task, { date: ui.selectedDate });
+    });
+  });
+  root.querySelectorAll("[data-finish]").forEach((button) => {
+    button.addEventListener("click", async () => {
+      const task = getTask(button.getAttribute("data-finish"));
+      if (!task) return;
+      try {
+        const data = await request("/api/tasks/" + encodeURIComponent(task.id) + "?date=" + encodeURIComponent(ui.selectedDate), { method: "PATCH", body: JSON.stringify({ status: "done" }) });
+        applyState(data);
+        openInboxModal();
+        showToast("已完成。", "success");
+      } catch (error) {
+        showToast(error.message, "error");
+      }
+    });
   });
 }
 
