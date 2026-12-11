@@ -937,6 +937,8 @@ h1 {
 .note-sheet-kind.fixed { background: rgba(46, 107, 99, 0.1); color: var(--teal); }
 .note-sheet-kind.exact { background: rgba(217, 91, 61, 0.1); color: var(--accent); }
 .note-sheet-kind.reminder { background: rgba(217, 91, 61, 0.12); color: var(--accent); }
+.note-sheet-kind.allday { background: rgba(217, 91, 61, 0.12); color: var(--accent); }
+.note-sheet-item.allday .note-sheet-title { color: var(--accent); }
 .note-sheet-item.reminder .note-sheet-title { color: var(--accent); }
 .note-sheet-item.reminder .note-sheet-time { color: var(--accent); }
 
@@ -1135,6 +1137,61 @@ body.note-sheet-open { overflow: hidden; }
     text-underline-offset: 2px;
   }
 }
+
+.all-day-strip {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+  padding: 0 20px 8px;
+}
+
+.all-day-strip[hidden] { display: none; }
+
+.all-day-item {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  max-width: 100%;
+  padding: 5px 9px;
+  border: 1px solid rgba(217, 91, 61, 0.2);
+  border-radius: 8px;
+  background: #fff7ea;
+  color: var(--ink);
+  font-size: 10px;
+  text-align: left;
+}
+
+.all-day-item:hover { border-color: var(--accent); }
+
+.all-day-item strong {
+  overflow: hidden;
+  font-weight: 600;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.all-day-badge {
+  padding: 1px 5px;
+  border-radius: 999px;
+  background: rgba(217, 91, 61, 0.12);
+  color: var(--accent);
+  font-size: 8px;
+  font-weight: 600;
+}
+
+.all-day-bell {
+  display: inline-flex;
+  align-items: center;
+  gap: 2px;
+  color: #9a5b45;
+  font-size: 8px;
+}
+
+.all-day-bell [data-icon] { width: 9px; height: 9px; }
+
+.all-day-text { color: var(--accent); }
+
+.task-card.all-day { background: rgba(255, 247, 234, 0.5); }
 
 /* ---------- timeline ---------- */
 
@@ -2287,6 +2344,14 @@ body.modal-open {
   border-color: rgba(46, 107, 99, 0.55);
   box-shadow: 0 0 0 3px rgba(46, 107, 99, 0.08);
 }
+
+.field-check {
+  flex-direction: row;
+  align-items: center;
+  gap: 8px;
+}
+
+.field-check > span { margin: 0; }
 
 .field-row {
   display: grid;
