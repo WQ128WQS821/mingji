@@ -745,15 +745,22 @@
           if (/未说明开始时间|未说明用时|按截止时间/.test(assumptions[i])) assumptions.splice(i, 1);
         }
         assumptions.push("识别为到点提醒，不占用时间段。");
-        const leadMatch = text.match(/提前\s*(\d{1,3})\s*分钟/);
-        if (leadMatch) remindLead = Math.max(0, Math.min(180, Number(leadMatch[1]) || 0));
+        const leadMatch = text.match(/提前\s*(\d{1,3}|[零〇一二两三四五六七八九十]+)\s*分钟/);
+        if (leadMatch) {
+          const leadValue = /^\d+$/.test(leadMatch[1]) ? Number(leadMatch[1]) : cnNum(leadMatch[1]);
+          remindLead = Math.max(0, Math.min(180, Number(leadValue) || 0));
+        }
       }
     }
 
     let title = removeSpans(text, spans);
     title = title.replace(/[，,。；;：:\-—~～至]+/g, " ").replace(/(?:截止|之前|以前|开始|出发|从|预计|大约|大概|需要|耗时|用时|地点|地址)/g, " ");
     title = title.replace(/^\s*(?:之前|以前|前|去|到|在)\s*/, "").replace(/\s*完成\s*$/, "").replace(/(?:之前|以前|前)\s*$/, "").replace(/\s+/g, " ").trim();
-    if (reminderCue) title = title.replace(/^(?:请)?(?:提醒我|提醒|记得|别忘了|叫我|到点)\s*/, "").trim();
+    if (reminderCue) {
+      title = title.replace(/^(?:请)?(?:提醒我|提醒|记得|别忘了|叫我|到点)\s*/, "").trim();
+      title = title.replace(/提前\s*(?:\d{1,3}|[零〇一二两三四五六七八九十]+)\s*分钟\s*/, "").trim();
+      title = title.replace(/^(?:请)?(?:提醒我|提醒|记得|别忘了|叫我|到点)\s*/, "").trim();
+    }
     if (!title) title = location ? "前往" + location : "新任务";
     if (location) assumptions.push("地点识别为「" + location + "」。");
     if (travelMinutes) assumptions.push("出行用时 " + travelMinutes + " 分钟。");
