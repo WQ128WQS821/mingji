@@ -226,7 +226,7 @@ function isWorkday(key) {
 }
 
 function isInboxTask(task) {
-  return !task.fixedStart && !task.pinnedStart && !task.startAt && !task.remindAt && !task.dueAt && !task.notBefore && !task.day;
+  return !task.fixedStart && !task.pinnedStart && !task.startAt && !task.remindAt && !task.allDayDate && !task.dueAt && !task.notBefore && !task.day;
 }
 
 function minutesOfDay(iso) {
@@ -321,6 +321,7 @@ function render() {
   renderTopbar();
   renderWeek();
   renderNotice();
+  renderAllDayStrip();
   renderTimeline();
   renderMobileNote();
   const noteSheet = document.getElementById("noteSheet");
@@ -450,19 +451,23 @@ function renderNoteSheet() {
   const date = document.getElementById("noteSheetDate");
   if (date) date.textContent = relativeTitle(ui.selectedDate) + " · " + dateLabel(ui.selectedDate);
   const blocks = dayBlocks(ui.selectedDate);
-  const reminderItems = (ui.data.plan.reminders || []).filter((item) => item.status !== "done" && dateKeyFromIso(item.remindAt) === ui.selectedDate).map((item) => Object.assign({}, item, { start: item.remindAt, end: item.remindAt, kind: "reminder", estimateMin: 0 }));
-  const items = blocks.concat(reminderItems).sort((a, b) => new Date(a.start) - new Date(b.start));
+  const allDayItems = (ui.data.plan.allDays || []).filter((item) => item.status !== "done" && item.allDayDate === ui.selectedDate).map((item) => Object.assign({}, item, { start: item.allDayDate + "T00:00:00", end: item.allDayDate + "T00:00:00", kind: "allday", estimateMin: 0 }));
+  const reminderItems = (ui.data.plan.reminders || []).filter((item) => item.status !== "done" && !item.allDayDate && dateKeyFromIso(item.remindAt) === ui.selectedDate).map((item) => Object.assign({}, item, { start: item.remindAt, end: item.remindAt, kind: "reminder", estimateMin: 0 }));
+  const items = blocks.concat(allDayItems, reminderItems).sort((a, b) => new Date(a.start) - new Date(b.start));
   const rows = items.map((block) => {
     const isTravel = block.kind === "travel";
     const isReminder = block.kind === "reminder";
-    const label = isReminder ? "提醒" : isTravel ? "出行" : block.kind === "fixed" ? "固定" : block.kind === "exact" ? "按时间" : block.kind === "manual" ? "锁定" : "自动";
-    const meta = isReminder
+    const isAllDay = block.kind === "allday";
+    const label = isAllDay ? "全天" : isReminder ? "提醒" : isTravel ? "出行" : block.kind === "fixed" ? "固定" : block.kind === "exact" ? "按时间" : block.kind === "manual" ? "锁定" : "自动";
+    const meta = isAllDay
+      ? "全天" + (block.remindAt ? " · " + timeOfIso(block.remindAt) + " 提醒" : "")
+      : isReminder
       ? "到点提醒" + (block.location ? " · " + block.location : "")
       : isTravel
       ? travelModeLabel(block.travelMode) + " " + (block.travelMinutes || 0) + " 分钟" + (block.departBy ? " · " + timeOfIso(block.departBy) + " 出发" : "")
       : formatDuration(block.estimateMin) + (block.project ? " · " + block.project : "") + (block.departBy ? " · " + timeOfIso(block.departBy) + " 出发" : "");
-    return '<div class="note-sheet-item' + (block.status === "done" ? " done" : "") + (isReminder ? " reminder" : "") + '" data-id="' + attr(block.id) + '">' +
-      '<span class="note-sheet-time">' + timeOfIso(block.start) + "</span>" +
+    return '<div class="note-sheet-item' + (block.status === "done" ? " done" : "") + (isReminder ? " reminder" : "") + (isAllDay ? " allday" : "") + '" data-id="' + attr(block.id) + '">' +
+      '<span class="note-sheet-time">' + (isAllDay ? "全天" : timeOfIso(block.start)) + "</span>" +
       '<span class="note-sheet-body"><span class="note-sheet-title">' + escapeHtml(block.title) + '</span><span class="note-sheet-meta">' + escapeHtml(meta) + "</span></span>" +
       '<span class="note-sheet-kind ' + block.kind + '">' + label + "</span>" +
       (isTravel ? "" : '<button class="note-sheet-check" type="button" data-check="' + attr(block.id) + '" aria-label="' + (block.status === "done" ? "恢复" : "完成") + '">' + (block.status === "done" ? "✓" : "") + "</button>") +
@@ -577,11 +582,26 @@ function renderNotice() {
   notice.hidden = true;
 }
 
+function renderAllDayStrip() {
+  const strip = document.getElementById("allDayStrip");
+  if (!strip) return;
+  const items = (ui.data.plan.allDays || []).filter((item) => item.allDayDate === ui.selectedDate && item.status !== "done");
+  strip.innerHTML = items.map((item) =>
+    '<button type="button" class="all-day-item" data-allday="' + attr(item.id) + '">' +
+      '<span class="all-day-badge">全天</span>' +
+      '<strong>' + escapeHtml(item.title) + "</strong>" +
+      (item.remindAt ? '<span class="all-day-bell">' + icon("bell") + timeOfIso(item.remindAt) + "</span>" : "") +
+    "</button>"
+  ).join("");
+  strip.hidden = items.length === 0;
+}
+
 function renderTimeline() {
   const blocks = dayBlocks(ui.selectedDate);
   const reminders = (ui.data.plan.reminders || [])
     .filter((item) => dateKeyFromIso(item.remindAt) === ui.selectedDate && item.status !== "done")
     .sort((a, b) => a.remindAt.localeCompare(b.remindAt));
+  const allDays = (ui.data.plan.allDays || []).filter((item) => item.allDayDate === ui.selectedDate && item.status !== "done");
   const settings = ui.data.settings;
   const info = dayInfo(ui.selectedDate);
   // 时间轴固定展示完整 24 小时，避免早/晚的任务被截断。
@@ -652,7 +672,7 @@ function renderTimeline() {
   }).join("");
 
   const empty = document.getElementById("timelineEmpty");
-  if (blocks.length === 0 && reminders.length === 0) {
+  if (blocks.length === 0 && reminders.length === 0 && allDays.length === 0) {
     const title = "这一天还没有安排";
     const text = "点“新建任务”，或双击时间轴添加。";
     const mark = "＋";
@@ -662,8 +682,8 @@ function renderTimeline() {
     empty.hidden = true;
   }
 
-  document.getElementById("timelineFootNote").textContent = blocks.length || reminders.length
-    ? blocks.length + " 个安排 · " + reminders.length + " 个提醒 · " + formatDuration(info.scheduledMin) + " 已排"
+  document.getElementById("timelineFootNote").textContent = blocks.length || reminders.length || allDays.length
+    ? blocks.length + " 个安排 · " + reminders.length + " 个提醒 · " + allDays.length + " 个全天 · " + formatDuration(info.scheduledMin) + " 已排"
     : "暂无安排";
 
   document.getElementById("timelineLoading").classList.remove("show");
@@ -714,8 +734,9 @@ function renderQueue() {
     });
 
   const inbox = active.filter(isInboxTask);
-  const reminders = active.filter((task) => task.remindAt).sort((a, b) => a.remindAt.localeCompare(b.remindAt));
-  const timed = active.filter((task) => !isInboxTask(task) && !task.remindAt);
+  const allDays = active.filter((task) => task.allDayDate).sort((a, b) => a.allDayDate.localeCompare(b.allDayDate));
+  const reminders = active.filter((task) => task.remindAt && !task.allDayDate).sort((a, b) => a.remindAt.localeCompare(b.remindAt));
+  const timed = active.filter((task) => !isInboxTask(task) && !task.remindAt && !task.allDayDate);
   document.getElementById("queueCount").textContent = active.length;
   document.getElementById("queueEmpty").hidden = active.length !== 0;
 
@@ -723,6 +744,7 @@ function renderQueue() {
     ? '<div class="queue-section-label">未安排 · 收件箱 · ' + inbox.length + "</div>" + inbox.map(taskCardHtml).join("")
     : "";
   document.getElementById("queueWrap").innerHTML =
+    (allDays.length ? '<div class="queue-section-label">全天 · 纪念日 · ' + allDays.length + "</div>" + allDays.map(taskCardHtml).join("") : "") +
     (reminders.length ? '<div class="queue-section-label">提醒 · ' + reminders.length + "</div>" + reminders.map(taskCardHtml).join("") : "") +
     (timed.length ? '<div class="queue-section-label">已安排 · 有时间窗 · ' + timed.length + "</div>" + timed.map(taskCardHtml).join("") : "");
 }
@@ -739,7 +761,9 @@ function taskCardHtml(task) {
   const scheduled = block
     ? '<span class="meta-chip scheduled">' + (block.kind === "manual" ? "锁定 " : "已排 ") + (task.dueAt && dateKeyFromIso(block.start) === dateKeyFromIso(task.dueAt) ? timeOfIso(block.start) : scheduleLabel(block.start)) + "</span>"
     : "";
-  const due = task.remindAt
+  const due = task.allDayDate
+    ? '<span class="meta-chip all-day-text">全天 ' + escapeHtml(task.allDayDate) + (task.remindAt ? " · " + icon("bell") + timeOfIso(task.remindAt) : "") + "</span>"
+    : task.remindAt
     ? '<span class="meta-chip reminder-text">' + icon("bell") + "提醒 " + scheduleLabel(task.remindAt) + "</span>"
     : task.dueAt
     ? '<span class="meta-chip ' + (overdue ? "overdue-text" : "") + '">' + icon("clock") + dueLabel(task.dueAt) + "</span>"
@@ -750,11 +774,11 @@ function taskCardHtml(task) {
         : '<span class="meta-chip">收件箱</span>';
   const location = task.location ? '<span class="meta-chip">' + icon("move") + escapeHtml(task.location) + "</span>" : "";
   const departure = block && block.departBy ? '<span class="meta-chip depart-text">' + timeOfIso(block.departBy) + " 出发</span>" : "";
-  return '<article class="task-card' + (overdue ? " overdue" : "") + (task.remindAt ? " reminder" : "") + '" data-id="' + attr(task.id) + '" draggable="true">' +
+  return '<article class="task-card' + (overdue ? " overdue" : "") + (task.remindAt ? " reminder" : "") + (task.allDayDate ? " all-day" : "") + '" data-id="' + attr(task.id) + '" draggable="true">' +
     '<button class="task-check" type="button" aria-label="标记完成" title="标记完成">' + icon("check") + "</button>" +
     '<div class="task-main"><div class="task-title">' + escapeHtml(task.title) + "</div>" +
     '<div class="task-meta">' + due +
-    (task.remindAt ? "" : '<span class="meta-chip">' + formatDuration(task.estimateMin) + "</span>") +
+    (task.remindAt || task.allDayDate ? "" : '<span class="meta-chip">' + formatDuration(task.estimateMin) + "</span>") +
     (task.project ? '<span class="project">' + escapeHtml(task.project) + "</span>" : "") +
     location + scheduled + departure +
     "</div></div>" +
@@ -893,6 +917,14 @@ function bindEvents() {
     if (event.key === "Enter") quickAdd();
   });
   document.getElementById("quickInput").addEventListener("input", scheduleQuickPreview);
+
+  const allDayStrip = document.getElementById("allDayStrip");
+  if (allDayStrip) allDayStrip.addEventListener("click", (event) => {
+    const item = event.target.closest("[data-allday]");
+    if (!item) return;
+    const task = getTask(item.getAttribute("data-allday"));
+    if (task) openTaskModal(task);
+  });
 
   const reminderLayer = document.getElementById("reminderLayer");
   if (reminderLayer) reminderLayer.addEventListener("click", (event) => {
@@ -1134,7 +1166,8 @@ async function requestQuickPreview(text) {
       chips.push('<span class="preview-chip fixed">日程</span>');
       chips.push('<span class="preview-chip">' + escapeHtml(scheduleLabel(parsed.fixedStart)) + " – " + timeOfIso(parsed.fixedEnd) + "</span>");
     } else {
-      chips.push('<span class="preview-chip task">' + (parsed.remindAt ? "提醒" : "任务") + '</span>');
+      chips.push('<span class="preview-chip task">' + (parsed.allDayDate ? "全天" : parsed.remindAt ? "提醒" : "任务") + '</span>');
+      if (parsed.allDayDate) chips.push('<span class="preview-chip">' + escapeHtml(parsed.allDayDate) + " 全天</span>");
       if (parsed.remindAt) chips.push('<span class="preview-chip">' + icon("bell") + escapeHtml(scheduleLabel(parsed.remindAt)) + "</span>");
       if (parsed.startAt) chips.push('<span class="preview-chip">按时间 ' + escapeHtml(scheduleLabel(parsed.startAt)) + "</span>");
       if (parsed.notBefore) chips.push('<span class="preview-chip">最早 ' + escapeHtml(scheduleLabel(parsed.notBefore)) + "</span>");
@@ -1250,7 +1283,11 @@ function downloadReminderIcs(task) {
 function openTaskModal(task = null, prefill = {}) {
   const editing = Boolean(task);
   const fixed = Boolean(task && task.fixedStart);
-  const reminder = Boolean(task && task.remindAt);
+  const allDay = Boolean(task && task.allDayDate);
+  const allDayDate = task && task.allDayDate ? splitIso(task.allDayDate + "T12:00:00") : { date: prefill.date || ui.selectedDate, time: "" };
+  const allDayRemind = task ? Boolean(task.remindAt) : true;
+  const allDayRemindTime = task && task.remindAt ? splitIso(task.remindAt).time : "09:00";
+  const reminder = Boolean(task && task.remindAt && !task.allDayDate);
   const remind = task && task.remindAt ? splitIso(task.remindAt) : { date: prefill.date || ui.selectedDate, time: prefill.time || "09:00" };
   const remindLead = task && task.remindLeadMin != null ? task.remindLeadMin : 0;
   const startValue = task && (task.startAt || task.notBefore) ? (task.startAt || task.notBefore) : null;
@@ -1268,7 +1305,7 @@ function openTaskModal(task = null, prefill = {}) {
   const travelMinutes = task && task.travelMinutes != null ? task.travelMinutes : "";
   const travelBuffer = task && task.travelBufferMin != null ? task.travelBufferMin : "";
   const arriveEarly = task && task.arriveEarlyMin != null ? task.arriveEarlyMin : "";
-  const mode = reminder ? "reminder" : fixed ? "schedule" : "task";
+  const mode = allDay ? "allday" : reminder ? "reminder" : fixed ? "schedule" : "task";
 
   const travelOptions = [
     ["", "不设置"], ["walk", "步行"], ["bike", "骑行"], ["transit", "公交"],
@@ -1283,6 +1320,7 @@ function openTaskModal(task = null, prefill = {}) {
         '<button type="button" class="mode-tab ' + (mode === "task" ? "active" : "") + '" data-mode="task" role="tab">任务 · 准确开始</button>' +
         '<button type="button" class="mode-tab ' + (mode === "schedule" ? "active" : "") + '" data-mode="schedule" role="tab">日程 · 必须开始</button>' +
         '<button type="button" class="mode-tab ' + (mode === "reminder" ? "active" : "") + '" data-mode="reminder" role="tab">提醒 · 到点提醒</button>' +
+        '<button type="button" class="mode-tab ' + (mode === "allday" ? "active" : "") + '" data-mode="allday" role="tab">纪念日 · 全天</button>' +
       '</div>' +
       '<div id="taskFields"' + (mode !== "task" ? " hidden" : "") + '>' +
         '<div class="field-row"><label class="field"><span>准确开始日期</span><input name="notBeforeDate" type="date" value="' + attr(notBefore.date) + '" /></label><label class="field"><span>准确开始时间</span><input name="notBeforeTime" type="time" value="' + attr(notBefore.time) + '" /></label></div>' +
@@ -1299,6 +1337,11 @@ function openTaskModal(task = null, prefill = {}) {
         '<div class="field"><span>优先级</span><select name="fixedPriority">' +
           [0, 1, 2, 3].map((p) => '<option value="' + p + '"' + (Number(priority) === p ? " selected" : "") + ">" + PRIORITY_LABELS[p] + " · " + ["紧急", "重要", "普通", "低"][p] + "</option>").join("") +
         '</select></div>' +
+      '</div>' +
+      '<div id="allDayFields"' + (mode === "allday" ? "" : " hidden") + '>' +
+        '<label class="field"><span>全天日期</span><input name="allDayDate" type="date" value="' + attr(allDayDate.date) + '" /></label>' +
+        '<div class="field-row"><label class="field field-check"><span>当天提醒</span><input name="allDayRemind" type="checkbox"' + (allDayRemind ? " checked" : "") + ' /></label><label class="field"><span>提醒时间</span><input name="allDayRemindTime" type="time" value="' + attr(allDayRemindTime) + '" /></label></div>' +
+        '<p class="settings-note">纪念日只占一天，不占用时间轴；可单独选择是否在当天提醒。</p>' +
       '</div>' +
       '<div id="reminderFields"' + (mode === "reminder" ? "" : " hidden") + '>' +
         '<div class="field-row"><label class="field"><span>提醒日期</span><input name="remindDate" type="date" value="' + attr(remind.date) + '" /></label><label class="field"><span>提醒时间</span><input name="remindTime" type="time" value="' + attr(remind.time) + '" /></label></div>' +
@@ -1331,6 +1374,7 @@ function openTaskModal(task = null, prefill = {}) {
   if (calendarButton && task && task.remindAt) calendarButton.addEventListener("click", () => downloadReminderIcs(task));
   const taskFields = document.getElementById("taskFields");
   const scheduleFields = document.getElementById("scheduleFields");
+  const allDayFields = document.getElementById("allDayFields");
   const reminderFields = document.getElementById("reminderFields");
   const travelSection = document.getElementById("travelSection");
   const errorBox = document.getElementById("formError");
@@ -1341,7 +1385,8 @@ function openTaskModal(task = null, prefill = {}) {
     taskFields.hidden = next !== "task";
     scheduleFields.hidden = next !== "schedule";
     reminderFields.hidden = next !== "reminder";
-    travelSection.hidden = next === "reminder";
+    allDayFields.hidden = next !== "allday";
+    travelSection.hidden = next === "reminder" || next === "allday";
     document.querySelectorAll(".mode-tab").forEach((tab) => tab.classList.toggle("active", tab.dataset.mode === next));
     updateDeparturePreview();
   }
@@ -1427,6 +1472,7 @@ function openTaskModal(task = null, prefill = {}) {
 
     const taskMode = activeMode === "task";
     const reminderMode = activeMode === "reminder";
+    const allDayMode = activeMode === "allday";
     const travelMinutesValue = form.elements.travelMinutes.value;
     const travelBufferValue = form.elements.travelBufferMin.value;
     const arriveValue = form.elements.arriveEarlyMin.value;
@@ -1435,13 +1481,14 @@ function openTaskModal(task = null, prefill = {}) {
       notes: form.elements.notes.value.trim(),
       project: form.elements.project.value.trim(),
       status: task ? task.status : "todo",
-      priority: Number(activeMode === "task" ? form.elements.priority.value : activeMode === "reminder" ? form.elements.priority.value : form.elements.fixedPriority.value),
+      priority: Number(activeMode === "task" || activeMode === "reminder" || activeMode === "allday" ? form.elements.priority.value : form.elements.fixedPriority.value),
       estimateMin: activeMode === "reminder" ? 0 : Number(form.elements.estimateMin.value) || 30,
       dueAt: null,
       notBefore: null,
       startAt: null,
       remindAt: null,
       remindLeadMin: 0,
+      allDayDate: null,
       day: task ? task.day : null,
       fixedStart: null,
       fixedEnd: null,
@@ -1453,7 +1500,24 @@ function openTaskModal(task = null, prefill = {}) {
       arriveEarlyMin: arriveValue === "" ? null : Number(arriveValue),
     };
 
-    if (reminderMode) {
+    if (allDayMode) {
+      const dateValue = form.elements.allDayDate.value;
+      if (!dateValue) {
+        errorBox.textContent = "请选择纪念日日期。";
+        return;
+      }
+      payload.allDayDate = dateValue;
+      payload.estimateMin = 0;
+      payload.location = "";
+      payload.travelMode = "";
+      payload.travelMinutes = null;
+      payload.travelBufferMin = null;
+      payload.arriveEarlyMin = null;
+      if (form.elements.allDayRemind.checked) {
+        payload.remindAt = localIso(dateValue, form.elements.allDayRemindTime.value || "09:00");
+        payload.remindLeadMin = 0;
+      }
+    } else if (reminderMode) {
       const dateValue = form.elements.remindDate.value;
       const timeValue = form.elements.remindTime.value;
       if (!dateValue || !timeValue) {
