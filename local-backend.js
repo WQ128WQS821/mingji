@@ -46,11 +46,22 @@
     const fixedStart = base.fixedStart || null;
     const fixedEnd = base.fixedEnd || null;
     const remindAt = base.remindAt || null;
+    const allDayDate = base.allDayDate || null;
     const remindLead = base.remindLeadMin == null || base.remindLeadMin === "" ? 0 : Math.max(0, Math.min(180, Number(base.remindLeadMin) || 0));
     if ((fixedStart && !fixedEnd) || (!fixedStart && fixedEnd)) throw new Error("固定日程需要同时填写开始和结束时间。");
     if (fixedStart && fixedEnd) {
       if (new Date(fixedEnd) <= new Date(fixedStart)) throw new Error("结束时间必须晚于开始时间。");
       estimate = Math.max(5, Math.min(720, Math.round((new Date(fixedEnd) - new Date(fixedStart)) / 60000)));
+    }
+    if (allDayDate) {
+      base.dueAt = null;
+      base.notBefore = null;
+      base.startAt = null;
+      base.day = null;
+      base.fixedStart = null;
+      base.fixedEnd = null;
+      base.pinnedStart = null;
+      estimate = 0;
     }
     if (remindAt) {
       base.dueAt = null;
@@ -79,6 +90,7 @@
       day: base.day || null,
       remindAt,
       remindLeadMin: remindLead,
+      allDayDate,
       fixedStart: remindAt ? null : fixedStart,
       fixedEnd: remindAt ? null : fixedEnd,
       pinnedStart: remindAt ? null : (base.pinnedStart || null),
@@ -94,7 +106,7 @@
   }
 
   function applyQuickDefaults(parsed, settings, now) {
-    if (parsed.dueAt || parsed.notBefore || parsed.startAt || parsed.remindAt || parsed.fixedStart || parsed.pinnedStart) return parsed;
+    if (parsed.dueAt || parsed.notBefore || parsed.startAt || parsed.remindAt || parsed.allDayDate || parsed.fixedStart || parsed.pinnedStart) return parsed;
     if ((settings || {}).quickAddNoTime !== "schedule") return parsed;
     parsed.startAt = now.toISOString();
     if (!Array.isArray(parsed.assumptions)) parsed.assumptions = [];
