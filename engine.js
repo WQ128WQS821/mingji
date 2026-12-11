@@ -169,6 +169,7 @@
     const horizonEnd = addDays(today, Math.max(20, daysBetween(today, selected) + 7));
     const horizonStop = atTime(horizonEnd, "23:59");
     const blocks = [];
+    const reminders = [];
     const risks = [];
     const conflicts = [];
     const riskSeen = new Set();
@@ -202,7 +203,7 @@
       blocks.push(block);
     }
 
-    tasks.filter((t) => t.status !== "done" && t.fixedStart && t.fixedEnd).forEach((task) => {
+    tasks.filter((t) => t.status !== "done" && !t.remindAt && t.fixedStart && t.fixedEnd).forEach((task) => {
       const start = new Date(task.fixedStart);
       const end = new Date(task.fixedEnd);
       if (!(end > start) || end <= now || start > horizonStop) return;
@@ -237,7 +238,7 @@
       busy.push([a, new Date(b.getTime() + settings.bufferMin * 60000)]);
     });
 
-    tasks.filter((t) => t.status !== "done" && t.startAt && !t.fixedStart && !t.pinnedStart).forEach((task) => {
+    tasks.filter((t) => t.status !== "done" && t.startAt && !t.fixedStart && !t.pinnedStart && !t.remindAt).forEach((task) => {
       const start = new Date(task.startAt);
       if (Number.isNaN(start.getTime()) || start > horizonStop) return;
       const estimate = Math.max(5, Number(task.estimateMin) || 30);
@@ -283,7 +284,7 @@
       busy.push([start, new Date(end.getTime() + settings.bufferMin * 60000)]);
     });
 
-    tasks.filter((t) => t.status !== "done" && t.pinnedStart).forEach((task) => {
+    tasks.filter((t) => t.status !== "done" && t.pinnedStart && !t.remindAt).forEach((task) => {
       const pin = new Date(task.pinnedStart);
       if (pin > horizonStop) return;
       let start = pin;
@@ -311,7 +312,7 @@
       busy.push([start, new Date(end.getTime() + settings.bufferMin * 60000)]);
     });
 
-    const pending = tasks.filter((t) => t.status !== "done" && !t.fixedStart && !t.startAt && !t.pinnedStart && (t.dueAt || t.notBefore || t.day)).map((t) => {
+    const pending = tasks.filter((t) => t.status !== "done" && !t.fixedStart && !t.startAt && !t.pinnedStart && !t.remindAt && (t.dueAt || t.notBefore || t.day)).map((t) => {
       const due = t.dueAt ? new Date(t.dueAt) : null;
       const nb = t.notBefore ? new Date(t.notBefore) : null;
       const day = t.day || null;
@@ -436,10 +437,23 @@
       };
     });
 
+    tasks.filter((t) => t.remindAt).forEach((task) => {
+      const at = new Date(task.remindAt);
+      if (Number.isNaN(at.getTime()) || at > horizonStop) return;
+      const lead = Math.max(0, Math.min(180, Number(task.remindLeadMin) || 0));
+      reminders.push({
+        id: task.id, title: task.title || "提醒", notes: task.notes || "", status: task.status || "todo",
+        priority: Number(task.priority) || 0, project: task.project || "", location: task.location || "",
+        remindAt: at.toISOString(), remindLeadMin: lead, leadAt: new Date(at.getTime() - lead * 60000).toISOString(),
+      });
+    });
+    reminders.sort((a, b) => a.remindAt.localeCompare(b.remindAt));
+
     const active = tasks.filter((t) => t.status !== "done");
     const selectedDay = dayMap[selected] || { date: selected, availableMin: 0, scheduledMin: 0, remainingMin: 0, blockCount: 0, isWorkday: false };
     return {
       blocks,
+      reminders,
       days: dayMap,
       risks,
       conflicts,
@@ -455,6 +469,7 @@
         travelCount: blocks.filter((b) => b.kind === "travel").length,
         riskCount: risks.length,
         conflictCount: conflicts.length,
+        reminderCount: reminders.filter((item) => item.status !== "done").length,
         plannedMinutes: active.filter((t) => !t.fixedStart).reduce((sum, t) => sum + (Number(t.estimateMin) || 30), 0),
       },
       selectedDay,
@@ -661,6 +676,8 @@
     let notBefore = null;
     let startAt = null;
     let planDay = null;
+    let remindAt = null;
+    let remindLead = 0;
     let fixedStart = null;
     let fixedEnd = null;
 
@@ -712,9 +729,31 @@
       assumptions.push("未说明时间，按当天 09:00 后安排。");
     }
 
+    const reminderCue = ["提醒我", "提醒", "记得", "别忘了", "叫我", "到点"].some((word) => text.includes(word));
+    if (reminderCue && times.length === 1) {
+      const candidate = startAt || fixedStart || dueAt || notBefore;
+      if (candidate) {
+        remindAt = candidate;
+        dueAt = null;
+        notBefore = null;
+        startAt = null;
+        fixedStart = null;
+        fixedEnd = null;
+        planDay = null;
+        estimate = 0;
+        for (let i = assumptions.length - 1; i >= 0; i -= 1) {
+          if (/未说明开始时间|未说明用时|按截止时间/.test(assumptions[i])) assumptions.splice(i, 1);
+        }
+        assumptions.push("识别为到点提醒，不占用时间段。");
+        const leadMatch = text.match(/提前\s*(\d{1,3})\s*分钟/);
+        if (leadMatch) remindLead = Math.max(0, Math.min(180, Number(leadMatch[1]) || 0));
+      }
+    }
+
     let title = removeSpans(text, spans);
     title = title.replace(/[，,。；;：:\-—~～至]+/g, " ").replace(/(?:截止|之前|以前|开始|出发|从|预计|大约|大概|需要|耗时|用时|地点|地址)/g, " ");
     title = title.replace(/^\s*(?:之前|以前|前|去|到|在)\s*/, "").replace(/\s*完成\s*$/, "").replace(/(?:之前|以前|前)\s*$/, "").replace(/\s+/g, " ").trim();
+    if (reminderCue) title = title.replace(/^(?:请)?(?:提醒我|提醒|记得|别忘了|叫我|到点)\s*/, "").trim();
     if (!title) title = location ? "前往" + location : "新任务";
     if (location) assumptions.push("地点识别为「" + location + "」。");
     if (travelMinutes) assumptions.push("出行用时 " + travelMinutes + " 分钟。");
@@ -729,6 +768,8 @@
       notBefore: notBefore ? notBefore.toISOString() : null,
       startAt: startAt ? startAt.toISOString() : null,
       day: planDay,
+      remindAt: remindAt ? remindAt.toISOString() : null,
+      remindLeadMin: remindLead,
       fixedStart: fixedStart ? fixedStart.toISOString() : null,
       fixedEnd: fixedEnd ? fixedEnd.toISOString() : null,
       pinnedStart: null,
